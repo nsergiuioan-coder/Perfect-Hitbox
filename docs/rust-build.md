@@ -14,7 +14,13 @@ Get-FileHash mod/build/libs/perfecthitbox-0.2.0.jar
 
 La compilazione esegue anche i test Rust. La verifica separata richiede AVX2 e avvia sei JVM con `-Xcheck:jni`. Confronta faccia e distanza con `Direct.first` su 5.000 raggi casuali riproducibili, inclusi casi con vertici residui dopo la riduzione vettoriale. Controlla inoltre parità di faccia, estremi di portata, parete e soglie dimensionali. Prova il nucleo Java isolato, il prodotto, la disattivazione esplicita, un’architettura simulata e due copie del prodotto con DLL assente o alterata.
 
-Senza `-PwithRust`, Gradle produce un JAR solo Java con lo stesso nome. `core/build/libs/core.jar` resta sempre solo Java. Due compilazioni da directory diverse sulla macchina di prova hanno dato lo stesso SHA-256 del prodotto con DLL, `43d9f6e5d6d4599044e0874998dd85b8b086e29e612b27fff7ce47dd4925adb8`.
+Senza `-PwithRust`, Gradle produce un JAR solo Java con lo stesso nome. `core/build/libs/core.jar` resta sempre solo Java.
+
+## Impronte dei JAR con DLL
+
+Il JAR corretto dopo la revisione (`b5b656d`) ha SHA-256 `84194405acd2ef4d864750c1375e4c4a34173997d79245e65704da5f7176eeb0`. Il ponte JNI ora inizializza a zero i sei valori di uscita prima di passare il buffer a Rust.
+
+Le prove FPS indipendenti con portate di 5, 12, 16 e 20 blocchi hanno usato il JAR precedente (`d18ae40`), con SHA-256 `43d9f6e5d6d4599044e0874998dd85b8b086e29e612b27fff7ce47dd4925adb8`. Solo per questo JAR è stata verificata la riproducibilità mediante due compilazioni da directory diverse sulla stessa macchina.
 
 ## Esecuzione
 
