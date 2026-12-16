@@ -1,12 +1,12 @@
-# Perfect Hitbox 0.3.4 · Posa automatica al clic
+# Perfect Hitbox 0.4.0 · Posa automatica al clic
 
-Versione diagnostica per Minecraft 1.21.1 e NeoForge 21.1.268. Installare una sola versione del mod per profilo. Il sistema lascia inalterati la selezione effettiva, la portata, i pacchetti, il danno e le collisioni.
+Versione sperimentale di combattimento per Minecraft 1.21.1 e NeoForge 21.1.268. Installare una sola versione del mod per profilo. Il server convalida gli attacchi corpo a corpo contro i mob. Vedere [installazione e limiti](../README.md).
 
-Il JAR con DLL verificato sul banco ha SHA-256 `867acde68b85aa652658e4dad774371c37d6ea68fd21fbe67924898a9fd0c0de`.
+Il JAR con DLL verificato sul banco ha SHA-256 `225757150fdb29a1b938198351502f467f10827885bb49d0506be24545758e79`.
 
 ## Posa al clic
 
-Il client campiona un attacco iniziale in `Minecraft.startAttack` dopo i controlli vanilla e l’eventuale annullamento di NeoForge, subito prima della lettura del tipo di bersaglio. Un clic annullato lascia invariata l’ultima misura accettata. Il mantenimento del pulsante per scavare non avvia altre misure. La lettura non sostituisce il risultato del gioco e non invia pacchetti.
+Il client campiona un attacco iniziale in `Minecraft.startAttack` dopo i controlli vanilla e l’eventuale annullamento di NeoForge, subito prima della lettura del tipo di bersaglio. Un clic annullato lascia invariata l’ultima misura accettata. Il mantenimento del pulsante per scavare non avvia altre misure. Su una connessione compatibile la scelta locale usa la superficie al clic e passa il bersaglio alla normale routine di Minecraft. Il mirino globale rimane invariato.
 
 `AttackPick.latest()` restituisce l’ultima misura accettata sul thread del client. Confrontare `sequence` per riconoscere una nuova misura. Ogni risultato contiene il raggio aggiornato al tick (`partial=1`), la portata del giocatore, la distanza del primo blocco, l’eventuale UUID vanilla, il fotogramma, le letture per entità e il tempo di acquisizione. Il cambio di mondo o la ricarica delle risorse azzera il risultato. Il costo cresce con le entità caricate perché la scansione considera anche le sporgenze esterne alla scatola di Minecraft.
 
@@ -18,7 +18,7 @@ Il client campiona un attacco iniziale in `Minecraft.startAttack` dopo i control
 | `UNAVAILABLE` | Posa assente o non valida, entità spostata o ridimensionata, oppure raggio uscito dalla zona garantita dal filtro. |
 | `INVALID` | Errore di campionamento o risposta dell’adattatore non valida. |
 
-Per le prime tre origini un valore `hit` nullo indica che il raggio non ha colpito quella superficie entro portata e prima del blocco. Le letture sono indipendenti tra loro, anche se un’altra entità è più vicina. Sono esclusi spettatori, giocatore, telecamera, entità invisibili al giocatore e non selezionabili, con un’eccezione per i genitori dei mob multipart. Non c’è una decisione di combattimento né una verifica lato server.
+Per le prime tre origini un valore `hit` nullo indica che il raggio non ha colpito quella superficie entro portata e prima del blocco. Le letture sono indipendenti tra loro, anche se un’altra entità è più vicina. Sono esclusi spettatori, giocatore, telecamera, entità invisibili al giocatore e non selezionabili, con un’eccezione per i genitori dei mob multipart. La selezione propone la prima intersezione al server, che verifica indipendentemente il bersaglio.
 
 Il percorso automatico usa ogni istanza di `Mob` ammessa senza elenchi di specie. Interroga il renderer registrato al tick corrente su uno stack privato, con la traslazione reale del modello e l’illuminazione calcolata dal dispatcher. Il buffer CPU misura direttamente ogni triangolo o quadrilatero `NEW_ENTITY`. Mantiene un’unica primitiva per passaggio, rispetta l’ordine dei buffer in caso di parità e scarta le facce degeneri. Le normali chiamate di disegno del dispatcher non ricevono queste geometrie. Il raggio è limitato dalla portata e dal primo blocco. La superficie di un’entità può sporgere oltre la sua scatola vanilla.
 
@@ -64,7 +64,7 @@ Se la preparazione riesce, il dispatcher esegue il renderer una sola volta con i
 
 ## Diagnostica e riproduzione
 
-`-Dperfecthitbox.preload=false` all’avvio disattiva la preparazione automatica e gli adattatori. `-Dperfecthitbox.rust=false` controlla separatamente la DLL inclusa. Per compilare con DLL seguire i requisiti della [versione precedente](rust-build.md). Il prodotto ora è `mod/build/libs/perfecthitbox-0.3.4.jar`.
+`-Dperfecthitbox.preload=false` all’avvio disattiva la preparazione automatica e gli adattatori. `-Dperfecthitbox.rust=false` controlla separatamente la DLL inclusa. Per compilare con DLL seguire i requisiti della [versione precedente](rust-build.md). Il prodotto ora è `mod/build/libs/perfecthitbox-0.4.0.jar`.
 
 ```powershell
 .\gradlew.bat -PwithRust build

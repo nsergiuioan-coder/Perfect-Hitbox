@@ -4,9 +4,9 @@ license="All rights reserved"
 
 [[mods]]
 modId="perfecthitbox"
-version="0.3.4"
+version="0.4.0"
 displayName="Perfect Hitbox"
-description="""Client-side diagnostic of animated surfaces."""
+description="""Mob melee selection and server-side collision validation."""
 
 [[dependencies.perfecthitbox]]
 modId="neoforge"
@@ -24,3 +24,6 @@ side="BOTH"
 
 [[mixins]]
 config="perfecthitbox.mixins.json"
+
+[[mixins]]
+config="perfecthitbox.common.mixins.json"

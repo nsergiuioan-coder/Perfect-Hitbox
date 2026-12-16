@@ -1,19 +1,29 @@
 package perfecthitbox.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.HitResult;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import perfecthitbox.client.AttackPick;
 
 @Mixin(Minecraft.class)
 abstract class AttackMixin {
-    // NeoForge has accepted the initial left click. Do not intercept held mining,
-    // modify the vanilla target or initiate another attack.
-    @Inject(method="startAttack", at=@At(value="INVOKE",
-        target="Lnet/minecraft/world/phys/HitResult;getType()Lnet/minecraft/world/phys/HitResult$Type;",ordinal=0))
-    private void perfecthitbox$click(CallbackInfoReturnable<Boolean> callback) {
-        AttackPick.capture();
+    // Change only the two local reads after NeoForge accepts the click.
+    // The global crosshair, block interaction and hand swing remain vanilla.
+    @ModifyExpressionValue(method="startAttack",at=@At(value="FIELD",ordinal=1,
+        target="Lnet/minecraft/client/Minecraft;hitResult:Lnet/minecraft/world/phys/HitResult;"))
+    private HitResult perfecthitbox$select(HitResult original,@Share("choice") LocalRef<HitResult> choice) {
+        HitResult result=AttackPick.select(original);
+        choice.set(result);
+        return result;
+    }
+
+    @ModifyExpressionValue(method="startAttack",at=@At(value="FIELD",ordinal=2,
+        target="Lnet/minecraft/client/Minecraft;hitResult:Lnet/minecraft/world/phys/HitResult;"))
+    private HitResult perfecthitbox$target(HitResult original,@Share("choice") LocalRef<HitResult> choice) {
+        return choice.get()==null?original:choice.get();
     }
 }

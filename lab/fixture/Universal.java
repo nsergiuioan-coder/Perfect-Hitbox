@@ -31,6 +31,11 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 /** Compare fresh queries against independently packed outgoing vertices in a lab client. */
 @Mod("bench")
 public class Universal {
+    private static final Volumes profiles=loadProfiles();
+    private static Volumes loadProfiles() {
+        try { return Volumes.load(Volumes.class.getResourceAsStream("/perfecthitbox-volumes.bin.gz")); }
+        catch(IOException e) { throw new UncheckedIOException(e); }
+    }
     private final Map<UUID, Capture.Sample> samples = new HashMap<>();
     private boolean started, done;
 
@@ -74,6 +79,7 @@ public class Universal {
             var dispatcher=mc.getEntityRenderDispatcher();
             result.put("renderer",dispatcher.getRenderer(mob).getClass().getName());
             result.put("pickable",mob.isPickable());
+            result.put("multipart",mob.isMultipartEntity());
             var eligible=AttackPick.class.getDeclaredMethod("eligible",Entity.class,Entity.class,net.minecraft.world.entity.player.Player.class);
             eligible.setAccessible(true);
             result.put("eligible",eligible.invoke(null,mob,mc.getCameraEntity(),mc.player));
@@ -125,6 +131,13 @@ public class Universal {
                 Hit expected=Direct.first(new Ray(start,ray.unitDirection(),ray.reach()),surface,Double.POSITIVE_INFINITY).orElse(null);
                 row.put("faces",surface.faceCount());row.put("expected",expected);
                 row.put("exact",Objects.equals(expected,actual.hit()));
+                String key=BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
+                if(!profiles.contains(key))throw new AssertionError("Missing server profile "+key);
+                var serverEye=new Vec(eye.x()-mob.getX(),eye.y()-mob.getY(),eye.z()-mob.getZ());
+                double candidate=profiles.distance(key,new Ray(serverEye,ray.unitDirection(),ray.reach()),
+                    mob.getBbWidth(),mob.getBbHeight(),mob.yBodyRot,net.minecraft.util.Mth.wrapDegrees(mob.yHeadRot-mob.yBodyRot));
+                row.put("profileHit",Double.isFinite(candidate));
+                if(Double.isFinite(candidate))row.put("profileDistance",candidate);
                 if (i==0 && surface.faceCount()>0) {
                     // Aim through the centre of a real face to exercise thin or
                     // off-centre models even if all axial probes miss.

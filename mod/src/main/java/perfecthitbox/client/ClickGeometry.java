@@ -19,6 +19,24 @@ public final class ClickGeometry implements MultiBufferSource {
     private boolean visual,unsupported;
     private int passes;
     private Sink translucent;
+    private Assembler.Batch export;
+
+    static Surface captureProfile(Minecraft mc,Mob mob) {
+        if(sampling || !mc.isSameThread())throw new IllegalStateException("Renderer unavailable");
+        sampling=true;
+        try {
+            var dispatcher=mc.getEntityRenderDispatcher();
+            var renderer=dispatcher.getRenderer(mob);
+            var offset=renderer.getRenderOffset(mob,1);
+            var stack=new PoseStack();
+            stack.translate(offset.x,offset.y,offset.z);
+            var buffers=new ClickGeometry(new Ray(new Vec(0,0,0),new Vec(0,0,1),1),1,0,0,0);
+            buffers.export=new Assembler.Batch(null);
+            renderer.render(mob,0,1,stack,buffers,dispatcher.getPackedLightCoords(mob,1));
+            if(!stack.clear() || buffers.unsupported)throw new IllegalArgumentException("Unsupported model pass");
+            return buffers.export.finish();
+        } finally {sampling=false;}
+    }
 
     private ClickGeometry(Ray ray,double wall,float x,float y,float z) {
         this.x=x;this.y=y;this.z=z;
@@ -81,6 +99,15 @@ public final class ClickGeometry implements MultiBufferSource {
             unsupported=true;
             return DISCARD;
         }
+        if(export!=null) {
+            var target=export.open(mode);
+            return new Sink(null,0,0,0) {
+                @Override public VertexConsumer addVertex(float x,float y,float z) {
+                    target.accept(x,y,z);
+                    return this;
+                }
+            };
+        }
         // Keep unknown body-like passes, but expose the ambiguity to callers.
         Sink sink=new Sink(stream.open(mode),x,y,z);
         if (++passes==1 && RenderPass.provisional(type.name,layer,root,mode==Assembler.Mode.QUADS))
@@ -89,7 +116,7 @@ public final class ClickGeometry implements MultiBufferSource {
         return sink;
     }
 
-    static final class Sink implements VertexConsumer {
+    static class Sink implements VertexConsumer {
         private final ClickStream.Pass pass;
         private final float dx,dy,dz;
         private int remaining=-1;

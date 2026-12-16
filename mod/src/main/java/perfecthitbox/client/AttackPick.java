@@ -12,7 +12,7 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import perfecthitbox.*;
 
-/** Diagnostic of an accepted click. All state belongs to the client thread. */
+/** Fresh click samples. The server independently decides whether to accept the proposal. */
 public final class AttackPick {
     public enum Source { CLICK, CLICK_VISUAL, DISPLAYED, UNAVAILABLE, INVALID }
     private static final boolean RESAMPLE=Boolean.parseBoolean(System.getProperty("perfecthitbox.resample","true"));
@@ -26,6 +26,43 @@ public final class AttackPick {
     private static long sequence;
     private AttackPick() {}
     public static Optional<Result> latest() { return Optional.ofNullable(latest); }
+    public static HitResult select(HitResult vanilla) {
+        var mc=Minecraft.getInstance();
+        if (ClickGeometry.sampling() || mc.player==null || mc.level==null || mc.player.isSpectator()
+                || mc.getCameraEntity()!=mc.player || mc.getConnection()==null
+                || !(mc.hasSingleplayerServer() || mc.getConnection().hasChannel(PerfectHitbox.Combat.TYPE)))
+            return vanilla;
+        if(vanilla instanceof EntityHitResult nativeHit && Melee.root(nativeHit.getEntity())==null)return vanilla;
+        capture();
+        if(latest==null)return vanilla;
+        var eye=mc.player.getEyePosition(1);
+        var look=mc.player.getViewVector(1).normalize();
+        Entity selected=null;
+        double best=Double.POSITIVE_INFINITY;
+        boolean measuredVanilla=false;
+        var nativeMob=vanilla instanceof EntityHitResult e?Melee.root(e.getEntity()):null;
+        for(Entry entry:latest.entries()) {
+            if(entry.source()!=Source.CLICK && entry.source()!=Source.CLICK_VISUAL)continue;
+            if(nativeMob!=null && nativeMob.getUUID().equals(entry.entity()))measuredVanilla=true;
+            if(entry.hit()==null || entry.hit().distance()>=best)continue;
+            Entity entity=null;
+            for(Entity loaded:mc.level.entitiesForRendering())
+                if(loaded.getUUID().equals(entry.entity())){entity=loaded;break;}
+            if(!(entity instanceof Mob mob))continue;
+            if(mob.isMultipartEntity()){
+                var part=Melee.parts(mob,eye,look,latest.ray().reach());
+                if(part==null)continue;
+                entity=part.entity();
+            }
+            best=entry.hit().distance();
+            selected=entity;
+        }
+        if(selected!=null)return new EntityHitResult(selected,eye.add(look.scale(best)));
+        if(!measuredVanilla)return vanilla;
+        var end=eye.add(look.scale(latest.ray().reach()));
+        return net.minecraft.world.phys.BlockHitResult.miss(end,net.minecraft.core.Direction.getNearest(look.x,look.y,look.z),
+                net.minecraft.core.BlockPos.containing(end));
+    }
     static void reset() { latest=null; }
 
     static Entry fresh(UUID id,Preload.Placed placed,Ray ray,double wall) {

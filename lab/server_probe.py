@@ -51,14 +51,14 @@ def check_core():
     return set(deps.strip().split(","))
 
 
-# Conservative assessment of data available independently of a rendering client.
+# Data available to the combat build on the server.
 FAMILIES = [
-    ("vanilla: cow", "dimensioni e AABB", "tick, movimento, rotazioni e scala",
-     "no", "Modello a cubi e trasformazioni dei pezzi valutati sul client"),
-    ("ossa: megalodon", "risorsa geo nel JAR e dimensioni", "tick e stato server, risorsa animazioni nel JAR",
-     "no", "Controller e matrici interpolate delle ossa non ricostruiti"),
-    ("deformabile: boss", "mesh compressa nel JAR del modello", "tick, cue, orientamento, scala",
-     "no", "Mancano posa interpolata verificata e deformazione equivalente sul server"),
+    ("mob con profilo", "celle generate sul client di fiducia", "scala, corpo, tre pose testa",
+     "approssimazione", "Animazioni e varianti possono divergere"),
+    ("multipart", "parti selezionabili del server", "stato server corrente",
+     "clip delle parti", "Una parte assente non viene ricostruita"),
+    ("mob nuovo senza profilo", "AABB nativa", "stato server corrente",
+     "solo scatola", "Generare il profilo extra sul client"),
 ]
 
 
@@ -70,5 +70,5 @@ if __name__ == "__main__":
         parser.error("Expected only java.base")
     OUT.mkdir(parents=True, exist_ok=True)
     with (OUT / "server-support.csv").open("w", newline="", encoding="utf-8") as file:
-        csv.writer(file).writerows([("family", "geometry", "pose", "reproducible_in_P1", "fallback"), *FAMILIES])
+        csv.writer(file).writerows([("family", "geometry", "pose", "server_0.4.0", "fallback"), *FAMILIES])
     print("java.base only, Direct + BVH smoke OK, client's dependencies scanned")
