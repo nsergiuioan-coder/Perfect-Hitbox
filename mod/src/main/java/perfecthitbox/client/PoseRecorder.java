@@ -13,7 +13,11 @@ final class PoseRecorder {
     private final short[][][] frames=new short[9][MotionCurves.TICKS][];
     private final short[][] delayed=new short[4][];
     private int angle=-2,tick;
-    private boolean moving,rotates,view;
+    private boolean moving,rotates=true,view,preserveSlots,rigid;
+    private Surface neutral;
+    private double width,height;
+    private FaceBudget budget;
+    private static final class ChangedTopology extends IOException {}
     PoseRecorder(Mob mob){prototype=mob;}
 
     private short[] sample(Minecraft mc,int body,int key,int age) throws IOException {
@@ -22,10 +26,20 @@ final class PoseRecorder {
         current.moveTo(0,83,0,body,PoseProfile.pitch(key));
         current.yBodyRot=current.yBodyRotO=body;
         current.yHeadRot=current.yHeadRotO=body+PoseProfile.yaw(key);
-        Surface surface=ClickGeometry.captureProfile(mc,current);
-        short[] packed=MotionCurves.quantize(surface,current.getBbWidth(),current.getBbHeight());
-        if(frames[4][0]!=null && packed.length!=frames[4][0].length)throw new IOException("Inconsistent face count");
-        return packed;
+        return record(mc,current);
+    }
+
+    private short[] record(Minecraft mc,Mob mob) throws IOException {
+        Surface surface=ClickGeometry.captureProfile(mc,mob,preserveSlots);
+        if(neutral==null){
+            neutral=surface;
+            width=mob.getBbWidth();
+            height=mob.getBbHeight();
+            if(surface.faceCount()>PoseProfile.MAX_FACES)budget=new FaceBudget(surface);
+        }
+        if(surface.faceCount()!=neutral.faceCount())throw new ChangedTopology();
+        if(budget!=null)surface=budget.select(surface,PoseProfile.MAX_FACES);
+        return MotionCurves.quantize(surface,mob.getBbWidth(),mob.getBbHeight());
     }
     private short[] observer(Minecraft mc,int azimuth,int elevation) throws IOException {
         var m=(Mob)prototype.getType().create(mc.level);
@@ -35,10 +49,26 @@ final class PoseRecorder {
         double horizontal=6*Math.cos(v);
         m.moveTo(eye.x-horizontal*Math.sin(u),eye.y-6*Math.sin(v),eye.z-horizontal*Math.cos(u),0,0);
         m.yHeadRot=m.yBodyRot=m.yHeadRotO=m.yBodyRotO=0;
-        return MotionCurves.quantize(ClickGeometry.captureProfile(mc,m),m.getBbWidth(),m.getBbHeight());
+        return record(mc,m);
     }
 
     boolean advance(Minecraft mc) throws IOException {
+        try{return step(mc);}
+        catch(ChangedTopology ex){
+            if(preserveSlots){
+                // A renderer genuinely swapped meshes. Keep a single valid
+                // neutral capture instead of mixing incompatible poses.
+                rigid=true;
+                return true;
+            }
+            preserveSlots=true;
+            neutral=null;budget=null;current=null;
+            moving=view=false;rotates=true;
+            angle=-2;tick=0;
+            return false;
+        }
+    }
+    private boolean step(Minecraft mc) throws IOException {
         if(angle==-2){
             if(tick==0)frames[4][0]=sample(mc,0,4,0);
             else delayed[tick-1]=sample(mc,0,4,11+tick);
@@ -72,6 +102,15 @@ final class PoseRecorder {
         return total;
     }
     byte[] encode() throws IOException {
+        if(!rigid){
+            try{return encodeMotion();}
+            catch(IOException tooLarge){
+                // All samples have passed quantization. Only encoding can fail here.
+            }
+        }
+        return FaceBudget.rigid(neutral,width,height,rotates);
+    }
+    private byte[] encodeMotion() throws IOException {
         if(view)return MotionCurves.encode(frames,rotates,0,0,true);
         if(!moving) {
             var single=new short[9][1][];

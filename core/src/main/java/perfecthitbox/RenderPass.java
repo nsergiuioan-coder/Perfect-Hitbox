@@ -21,7 +21,8 @@ public enum RenderPass {
                  "entity_cutout_no_cull_z_offset", "entity_smooth_cutout" -> BODY;
             case "beacon_beam", "entity_translucent_emissive", "entity_decal", "eyes",
                  "armor_cutout_no_cull", "entity_shadow", "leash", "outline",
-                 "entity_glint", "entity_glint_direct", "text", "text_background" -> SKIP;
+                 "entity_glint", "entity_glint_direct", "glint", "glint_direct",
+                 "glint_translucent", "text", "text_background" -> SKIP;
             default -> AMBIGUOUS;
         };
     }

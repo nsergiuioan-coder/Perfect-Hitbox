@@ -22,6 +22,10 @@ public final class ClickGeometry implements MultiBufferSource {
     private Assembler.Batch export;
 
     static Surface captureProfile(Minecraft mc,Mob mob) {
+        return captureProfile(mc,mob,false);
+    }
+
+    static Surface captureProfile(Minecraft mc,Mob mob,boolean preserveSlots) {
         if(sampling || !mc.isSameThread())throw new IllegalStateException("Renderer unavailable");
         sampling=true;
         try {
@@ -31,7 +35,7 @@ public final class ClickGeometry implements MultiBufferSource {
             var stack=new PoseStack();
             stack.translate(offset.x,offset.y,offset.z);
             var buffers=new ClickGeometry(new Ray(new Vec(0,0,0),new Vec(0,0,1),1),1,0,0,0);
-            buffers.export=new Assembler.Batch(null);
+            buffers.export=new Assembler.Batch(null,preserveSlots);
             renderer.render(mob,mob.getYRot(),1,stack,buffers,dispatcher.getPackedLightCoords(mob,1));
             if(!stack.clear() || buffers.unsupported)throw new IllegalArgumentException("Unsupported model pass");
             return buffers.export.finish();

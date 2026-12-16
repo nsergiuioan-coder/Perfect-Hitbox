@@ -13,6 +13,7 @@ public final class Assembler {
     private int[] indices;
     private int base, offset, capacity, slots, count, used;
     private boolean sealed;
+    private boolean preserveSlots;
 
     /** Sizes only. Never cache coordinates, indices or entity references. */
     public static final class Layout {
@@ -33,6 +34,7 @@ public final class Assembler {
      * A changed stream can grow privately without affecting interleaved writes. */
     public static final class Batch {
         private final Layout hint;
+        private final boolean preserveSlots;
         private final List<Assembler> streams = new ArrayList<>();
         private final double[] xyz;
         private final int[] indices;
@@ -40,6 +42,12 @@ public final class Assembler {
         private boolean sealed;
 
         public Batch(Layout hint) {
+            this(hint,false);
+        }
+
+        /** Keep a collapsed primitive in its original slot during animation recording. */
+        public Batch(Layout hint,boolean preserveSlots) {
+            this.preserveSlots=preserveSlots;
             this.hint = hint;
             xyz = hint == null ? null : new double[3*hint.total];
             indices = hint == null ? null : new int[hint.size];
@@ -54,6 +62,7 @@ public final class Assembler {
                 base += hint.vertices[i];
                 offset += hint.faces[i];
             } else stream = new Assembler(mode);
+            stream.preserveSlots=preserveSlots;
             streams.add(stream);
             return stream;
         }
@@ -123,7 +132,7 @@ public final class Assembler {
         int p = 3*a, q = 3*b, r = 3*c;
         double x = xyz[q]-xyz[p], y = xyz[q+1]-xyz[p+1], z = xyz[q+2]-xyz[p+2];
         double u = xyz[r]-xyz[p], v = xyz[r+1]-xyz[p+1], w = xyz[r+2]-xyz[p+2];
-        if (x*v == y*u && x*w == z*u && y*w == z*v) return;
+        if (!preserveSlots && x*v == y*u && x*w == z*u && y*w == z*v) return;
         if (used == slots) {
             slots = Math.max(12, 2*used);
             indices = Arrays.copyOfRange(indices, offset, offset+slots);
