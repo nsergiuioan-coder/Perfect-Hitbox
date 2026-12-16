@@ -10,13 +10,17 @@ public final class SurfaceIndex {
     public static final class Target {
         private final Surface surface;
         private final Vec origin;
+        private final boolean accelerated;
         private final Bounds bounds = new Bounds();
 
         public Target(Vec origin, Surface surface) {
             this.surface = surface;
             this.origin = origin;
             var xyz = surface.xyz();
-            for (int i=0; i<xyz.length; i+=3) bounds.include(xyz, i);
+            accelerated = surface.faceCount() >= NativeGeometry.MIN_FACES && NativeGeometry.bounds(surface, bounds);
+            if (!accelerated) {
+                for (int i=0; i<xyz.length; i+=3) bounds.include(xyz, i);
+            }
         }
 
         public Optional<Hit> first(Ray ray, double wallDistance) {
@@ -24,7 +28,8 @@ public final class SurfaceIndex {
             var local = new Ray(new Vec(o.x()-origin.x(), o.y()-origin.y(), o.z()-origin.z()),
                     ray.unitDirection(), ray.reach());
             if (!Double.isFinite(bounds.near(local, wallDistance))) return Optional.empty();
-            return Direct.first(local, surface, wallDistance);
+            return accelerated ? NativeGeometry.first(local, surface, wallDistance)
+                    : Direct.first(local, surface, wallDistance);
         }
     }
 
