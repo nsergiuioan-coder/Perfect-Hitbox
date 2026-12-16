@@ -64,6 +64,7 @@ public final class ShadowPick {
     public static Optional<Frame> latest() { return Optional.ofNullable(latest); }
 
     private static void reset() {
+        AttackPick.reset();
         store.clear();
         Preload.clearBuffers();
         Capture.resetSizes();
@@ -217,6 +218,26 @@ public final class ShadowPick {
         .map(s -> new Reading(s,null,null,0,0,null)).toArray(Reading[]::new);
     private static Reading missing(Status reason) { return MISSING[reason.ordinal()]; }
 
+    // The last completed display snapshot is never a prediction of the new tick.
+    static AttackPick.Entry displayed(Entity entity, Ray ray, double wall) {
+        UUID id=entity.getUUID();
+        Pose pose=current.get(id);
+        if (latest==null || active || entity.level()!=world || pose==null ||
+                pose.placement.entity!=entity || pose.status!=Status.READY ||
+                !matches(pose.placement.key,id,Capture.frame()) ||
+                pose.placement.state()!=Status.READY || !store.contains(pose.placement.key) ||
+                (pose.prepared!=null && !pose.prepared.covers(pose.placement.origin,ray)))
+            return new AttackPick.Entry(id,AttackPick.Source.UNAVAILABLE,null);
+        return new AttackPick.Entry(id,AttackPick.Source.DISPLAYED,intersect(pose,ray,wall));
+    }
+
+    private static Hit intersect(Pose pose,Ray ray,double wall) {
+        if (pose.target==null)
+            return pose.prepared.first(pose.placement.origin,ray,wall).orElse(null);
+        Hit hit=pose.target.first(ray,wall).orElse(null);
+        return pose.prepared==null ? hit : pose.prepared.restore(hit);
+    }
+
     private static Reading read(UUID id, Pose pose, long frame) {
         if (pose == null) return missing(discarded.getOrDefault(id, Status.MISSING));
         Placement p = pose.placement;
@@ -229,12 +250,7 @@ public final class ShadowPick {
             try {
                 if (pose.prepared!=null && request.frame!=frame && !pose.prepared.covers(p.origin,request.ray))
                     return missing(Status.MISSING);
-                if (pose.target==null) {
-                    hit=pose.prepared.first(p.origin,request.ray,request.wallDistance).orElse(null);
-                } else {
-                    hit=pose.target.first(request.ray,request.wallDistance).orElse(null);
-                    if (pose.prepared!=null) hit=pose.prepared.restore(hit);
-                }
+                hit=intersect(pose,request.ray,request.wallDistance);
             } catch (RuntimeException | LinkageError failure) {
                 return missing(Status.INVALID);
             }

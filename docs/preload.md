@@ -1,8 +1,25 @@
-# Perfect Hitbox 0.3.2 · Geometria preparata al caricamento
+# Perfect Hitbox 0.3.3 · Geometria preparata al caricamento
 
 Versione diagnostica per Minecraft 1.21.1 e NeoForge 21.1.268. Installare una sola versione del mod per profilo. Il sistema lascia inalterati la selezione effettiva, la portata, i pacchetti, il danno e le collisioni.
 
-Il JAR con DLL verificato sul banco ha SHA-256 `e438b0b7062526c6a4af2c8cc84cefcbc01fbfc3f34d5c5d312719cca838b8e5`.
+Il JAR con DLL verificato sul banco ha SHA-256 `8b32c1fd7899741bc79b3d01241fe13cc664aebcc7adadb5cf37c501e8a8782c`.
+
+## Posa al clic
+
+Il client campiona un attacco iniziale in `Minecraft.startAttack` dopo i controlli vanilla e l’eventuale annullamento di NeoForge, subito prima della lettura del tipo di bersaglio. Un clic annullato lascia invariata l’ultima misura accettata. Il mantenimento del pulsante per scavare non avvia altre misure. La lettura non sostituisce il risultato del gioco e non invia pacchetti.
+
+`AttackPick.latest()` restituisce l’ultima misura accettata sul thread del client. Confrontare `sequence` per riconoscere una nuova misura. Ogni risultato contiene il raggio aggiornato al tick (`partial=1`), la portata del giocatore, la distanza del primo blocco, l’eventuale UUID vanilla, il fotogramma, le letture per entità e il tempo di acquisizione. Il cambio di mondo o la ricarica delle risorse azzera il risultato. Il costo cresce con le entità caricate perché la scansione considera anche le sporgenze esterne alla scatola di Minecraft.
+
+| Origine | Interpretazione |
+|---|---|
+| `CLICK` | L’adattatore ha ricostruito la posa con lo stato del tick al clic. |
+| `DISPLAYED` | Il nuovo raggio è stato applicato alla posa dell’ultimo fotogramma completato. L’animazione potrebbe essere cambiata. |
+| `UNAVAILABLE` | Posa assente o non valida, entità spostata o ridimensionata, oppure raggio uscito dalla zona garantita dal filtro. |
+| `INVALID` | Errore di campionamento o risposta dell’adattatore non valida. |
+
+Solo per le prime due origini un valore `hit` nullo indica che il raggio non ha colpito quella superficie entro portata e prima del blocco. Le letture sono indipendenti tra loro, anche se un’altra entità è più vicina. Sono esclusi spettatori, entità non selezionabili o invisibili al giocatore, giocatore e telecamera. Non c’è una decisione di combattimento né una verifica lato server.
+
+Un adattatore può implementare `Preload.Adapter.atClick(renderer, entity, eye)` e restituire un `Preload.Placed` con origine mondiale e posa immutabile. Deve usare lo stato corrente, senza ridisegnare il mob né toccare lo stato grafico. Restituire `null` se non supportato. La registrazione di un adattatore per il rendering da sola non abilita la posa al clic. La previsione sul fotogramma precedente rimane una misura separata.
 
 ## Filtro prima della copia delle matrici
 
@@ -40,7 +57,7 @@ Se la preparazione riesce, il dispatcher esegue il renderer una sola volta con i
 
 ## Diagnostica e riproduzione
 
-`-Dperfecthitbox.preload=false` all’avvio disattiva la preparazione automatica e gli adattatori. `-Dperfecthitbox.rust=false` controlla separatamente la DLL inclusa. Per compilare con DLL seguire i requisiti della [versione precedente](rust-build.md). Il prodotto ora è `mod/build/libs/perfecthitbox-0.3.2.jar`.
+`-Dperfecthitbox.preload=false` all’avvio disattiva la preparazione automatica e gli adattatori. `-Dperfecthitbox.rust=false` controlla separatamente la DLL inclusa. Per compilare con DLL seguire i requisiti della [versione precedente](rust-build.md). Il prodotto ora è `mod/build/libs/perfecthitbox-0.3.3.jar`.
 
 ```powershell
 .\gradlew.bat -PwithRust build

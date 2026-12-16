@@ -27,10 +27,27 @@ public final class Preload {
     /** Return null unless the entire visible body is covered by this adapter. */
     @FunctionalInterface public interface Adapter {
         Prepared prepare(EntityRenderer<?> renderer, Entity entity, float partial);
+        /** Opt in only when the pose can be sampled without invoking the renderer. */
+        default Placed atClick(EntityRenderer<?> renderer, Entity entity, Vec eye) { return null; }
         default Prepared prepare(EntityRenderer<?> renderer, Entity entity, float partial, Matrix4f dispatch) {
             return prepare(renderer,entity,partial);
         }
         default void reload() {}
+    }
+
+    public record Placed(Vec origin, Prepared pose) {
+        public Placed {
+            Objects.requireNonNull(origin);
+            Objects.requireNonNull(pose);
+        }
+    }
+
+    static Placed atClick(EntityRenderer<?> renderer,Entity entity,Vec eye) {
+        for (Adapter adapter:ADAPTERS) {
+            Placed placed=adapter.atClick(renderer,entity,eye);
+            if (placed!=null) return placed;
+        }
+        return null;
     }
 
     /** Snapshot of one pose. Never read a later entity state in first(). */
