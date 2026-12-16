@@ -4,8 +4,8 @@ public enum RenderPass {
     BODY, SKIP, AMBIGUOUS;
 
     /** Render type alone cannot distinguish every translucent body from an effect. */
-    public static RenderPass classify(String name, boolean decoration) {
-        if (decoration) return SKIP;
+    public static RenderPass classify(String name, RenderPass layer) {
+        if (layer != BODY) return layer;
         return switch (name) {
             case "entity_solid", "entity_cutout", "entity_cutout_no_cull",
                  "entity_cutout_no_cull_z_offset", "entity_smooth_cutout" -> BODY;

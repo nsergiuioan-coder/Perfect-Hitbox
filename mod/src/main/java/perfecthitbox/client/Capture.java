@@ -7,10 +7,12 @@ import com.mojang.logging.LogUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.layers.*;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -61,15 +63,34 @@ public final class Capture implements MultiBufferSource {
         }
     }
 
-    @Override public VertexConsumer getBuffer(RenderType type) { return buffer(type, false); }
+    // Match exact types. A modded subclass may render physical geometry of its own.
+    private static final Set<Class<?>> DECORATIONS = Set.of(
+        ArrowLayer.class, BeeStingerLayer.class, BreezeEyesLayer.class, BreezeWindLayer.class,
+        CapeLayer.class, CarriedBlockLayer.class, CatCollarLayer.class, CreeperPowerLayer.class,
+        CrossedArmsItemLayer.class, CustomHeadLayer.class, Deadmau5EarsLayer.class,
+        DolphinCarryingItemLayer.class, ElytraLayer.class, EnderEyesLayer.class, FoxHeldItemLayer.class,
+        HorseArmorLayer.class, HorseMarkingLayer.class, HumanoidArmorLayer.class,
+        IronGolemCrackinessLayer.class, IronGolemFlowerLayer.class, ItemInHandLayer.class,
+        LlamaDecorLayer.class, PandaHoldsItemLayer.class, ParrotOnShoulderLayer.class,
+        PhantomEyesLayer.class, PlayerItemInHandLayer.class, SaddleLayer.class, SkeletonClothingLayer.class,
+        SpiderEyesLayer.class, SpinAttackEffectLayer.class, TropicalFishPatternLayer.class,
+        VillagerProfessionLayer.class, WardenEmissiveLayer.class, WitchItemLayer.class,
+        WitherArmorLayer.class, WolfArmorLayer.class, WolfCollarLayer.class);
 
-    public MultiBufferSource decoration() { return type -> buffer(type, true); }
+    @Override public VertexConsumer getBuffer(RenderType type) { return buffer(type, RenderPass.BODY); }
 
-    private VertexConsumer buffer(RenderType type, boolean decoration) {
+    public MultiBufferSource layer(RenderLayer<?, ?> layer) {
+        if (layer.getClass() == SheepFurLayer.class) return this;
+        RenderPass kind = DECORATIONS.contains(layer.getClass()) ? RenderPass.SKIP : RenderPass.AMBIGUOUS;
+        // An inactive layer may render nothing. Mark ambiguity only on a real request.
+        return type -> buffer(type, kind);
+    }
+
+    private VertexConsumer buffer(RenderType type, RenderPass layer) {
         VertexConsumer original = delegate.getBuffer(type);
         if (invalid) return original;
         try {
-            RenderPass kind = RenderPass.classify(type.name, decoration);
+            RenderPass kind = RenderPass.classify(type.name, layer);
             var mode = switch (type.mode()) {
                 case QUADS -> Assembler.Mode.QUADS;
                 case TRIANGLES -> Assembler.Mode.TRIANGLES;

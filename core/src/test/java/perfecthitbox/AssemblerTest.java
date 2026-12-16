@@ -54,10 +54,15 @@ class AssemblerTest {
         assertArrayEquals(new int[]{0, 1, 2, 4, 5, 6, 4, 6, 7}, Assembler.finish(streams).indices());
     }
 
+    @Test void unknownCutoutLayerIsAmbiguous() {
+        assertEquals(RenderPass.AMBIGUOUS,
+                RenderPass.classify("entity_cutout_no_cull", RenderPass.AMBIGUOUS));
+    }
+
     @Test void noBeamOrHeldItem() throws IOException {
         for (String line : Files.readAllLines(Path.of("../lab/fixture/passes.csv"))) {
             var fields = line.split(",");
-            assertEquals(fields[2], RenderPass.classify(fields[0], Boolean.parseBoolean(fields[1])).name(), line);
+            assertEquals(fields[2], RenderPass.classify(fields[0], RenderPass.valueOf(fields[1])).name(), line);
         }
     }
 }

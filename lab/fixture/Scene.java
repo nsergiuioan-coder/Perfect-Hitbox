@@ -12,6 +12,10 @@ import local.midnight.Swim;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.renderer.*;
+import net.minecraft.client.renderer.entity.CowRenderer;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.client.model.CowModel;
+import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -161,6 +165,27 @@ public class Scene {
         probe(name + "-held", entity);
     }
 
+    // A modded layer can request exactly the same cutout type as the known body.
+    // Probe it last, after all ordinary controls, inside the throwaway client.
+    private void unknownLayer(Cow cow) throws IOException {
+        cow.moveTo(0, 83, 0);
+        var renderer = (CowRenderer) Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(cow);
+        renderer.addLayer(new RenderLayer<Cow, CowModel<Cow>>(renderer) {
+            @Override public void render(PoseStack stack, MultiBufferSource buffers, int light,
+                    Cow entity, float swing, float speed, float dt, float age, float yaw, float pitch) {
+                if (entity.getMainHandItem().isEmpty()) return;
+                var out = buffers.getBuffer(RenderType.entityCutoutNoCull(renderer.getTextureLocation(entity)));
+                for (int i = 0; i < 4; i++) {
+                    out.addVertex(stack.last(), i == 1 || i == 2 ? 1 : 0, i < 2 ? 0 : 1, 0)
+                        .setColor(-1).setUv(0, 0).setOverlay(0).setLight(light).setNormal(0, 0, 1);
+                }
+            }
+        });
+        probe("layer-idle", cow);
+        cow.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.STICK));
+        probe("layer-cutout", cow);
+    }
+
     @SubscribeEvent public void frame(RenderFrameEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         if (ticks < 120 || mc.level == null || done || mc.player == null || mc.getOverlay() != null) return;
@@ -183,6 +208,7 @@ public class Scene {
                 probe("beam", boss);
                 vanilla("cow", EntityType.COW.create(mc.level));
                 vanilla("skeleton", EntityType.SKELETON.create(mc.level));
+                unknownLayer(EntityType.COW.create(mc.level));
             } catch (IOException error) {
                 throw new UncheckedIOException(error);
             } finally {

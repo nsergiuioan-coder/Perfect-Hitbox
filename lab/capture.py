@@ -148,7 +148,7 @@ def capture(poses):
         results = {}
         for label in ["passive", *(f"pose-{p}" for p in poses), "beam"]:
             results[label] = compare(game, label)
-        for label in ["cow", "cow-held", "skeleton", "skeleton-held"]:
+        for label in ["cow", "cow-held", "skeleton", "skeleton-held", "layer-idle", "layer-cutout"]:
             results[label] = json.loads((game / f"{label}.json").read_bytes())
         for label, item in results.items():
             if label != "passive" and (item["forwarded"] != item["original"] or item["hash"] != item["baseline"]):
@@ -167,6 +167,13 @@ def capture(poses):
                 raise ValueError(f"Held item included in {label} surface")
         if results["skeleton-held"]["forwarded"] <= results["skeleton"]["forwarded"]:
             raise ValueError("Skeleton did not draw the held item")
+        if results["skeleton-held"]["ambiguous"]:
+            raise ValueError("Known held item layer classified as ambiguous")
+        idle, active = results["layer-idle"], results["layer-cutout"]
+        if idle["ambiguous"] or not active["ambiguous"] or "entity_cutout_no_cull/AMBIGUOUS" not in active["passes"]:
+            raise ValueError("Unknown layer must signal ambiguity only when requesting a buffer")
+        if active["vertices"] != idle["vertices"] or active["forwarded"] != idle["forwarded"] + 4:
+            raise ValueError("Expected unknown quad forwarded outside the measured body")
         for label in results:
             for ext in (".tri", ".json"):
                 shutil.copyfile(game / (label + ext), EVIDENCE / (label + ext))
