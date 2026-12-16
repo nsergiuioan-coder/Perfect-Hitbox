@@ -85,7 +85,7 @@ public final class ShadowPick {
     }
 
     @SubscribeEvent public static void unload(LevelEvent.Unload event) {
-        if (event.getLevel().isClientSide() && event.getLevel() == world) {
+        if (event.getLevel().isClientSide() && (event.getLevel() == world || !Capture.tracking())) {
             reset();
             world = null;
         }
@@ -134,6 +134,7 @@ public final class ShadowPick {
     }
 
     public static void enter(Entity entity, double x, double y, double z) {
+        if(!Capture.tracking())return;
         rendering = entity;
         cameraX=x;
         cameraY=y;

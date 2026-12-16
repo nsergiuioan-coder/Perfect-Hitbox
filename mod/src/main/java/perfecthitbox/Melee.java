@@ -40,6 +40,7 @@ public final class Melee {
         } catch(IOException ex) { throw new ExceptionInInitializerError(ex); }
     }
     public static int profileCount(){return PROFILES.size();}
+    static boolean bundled(String id){return PROFILES.contains(id);}
     public static Mob root(Entity target) {
         if(target instanceof PartEntity<?> part)target=part.getParent();
         return target instanceof Mob mob ? mob : null;
@@ -68,7 +69,17 @@ public final class Melee {
         return nearest;
     }
 
-    private static Selection candidate(Entity entity,Vec3 eye,Vec3 direction,Vec3 end,double reach) {
+    private static final Map<ServerPlayer,Map<Mob,Clock>> clocks=new WeakHashMap<>();
+    private static final class Clock {
+        int origin,first;
+        Clock(int origin,int first){this.origin=origin;this.first=first;}
+    }
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void track(net.neoforged.neoforge.event.entity.player.PlayerEvent.StartTracking event){
+        if(event.getEntity() instanceof ServerPlayer player && event.getTarget() instanceof Mob mob)
+            clocks.computeIfAbsent(player,k->new WeakHashMap<>()).put(mob,new Clock(mob.tickCount,1));
+    }
+    private static Selection candidate(ServerPlayer player,Entity entity,Vec3 eye,Vec3 direction,Vec3 end,double reach) {
         if(entity instanceof Mob mob) {
             if(mob.isMultipartEntity())return parts(mob,eye,direction,reach);
             if(!mob.isPickable())return null;
@@ -76,12 +87,23 @@ public final class Melee {
             double width=mob.getBbWidth(),height=mob.getBbHeight();
             double extent=12*Math.max(width,height)+reach;
             if(eye.distanceToSqr(mob.position())>extent*extent)return null;
-            String name=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
-            if(PROFILES.contains(name)) {
+            var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
+            String name=id.toString();
+            var profile=PoseSync.get(id);
+            if(profile!=null || PROFILES.contains(name)) {
                 Vec3 local=eye.subtract(mob.position());
                 var ray=new Ray(new Vec(local.x,local.y,local.z),
                     new Vec(direction.x,direction.y,direction.z),reach);
-                double t=PROFILES.distance(name,ray,width,height,mob.yBodyRot,Mth.wrapDegrees(mob.yHeadRot-mob.yBodyRot));
+                double head=Mth.wrapDegrees(mob.yHeadRot-mob.yBodyRot);
+                int elapsed=0,first=1;
+                if(profile!=null && profile.moving()){
+                    Clock clock=clocks.computeIfAbsent(player,k->new WeakHashMap<>()).computeIfAbsent(mob,k->new Clock(mob.tickCount,0));
+                    elapsed=Math.max(0,mob.tickCount-clock.origin);
+                    if(clock.first==0 && elapsed>0)clock.first=Math.min(12,elapsed);
+                    first=clock.first;
+                }
+                double t=profile!=null ? profile.distance(ray,width,height,mob.yBodyRot,head,mob.getXRot(),elapsed,first)
+                    : PROFILES.distance(name,ray,width,height,mob.yBodyRot,head);
                 return t<=reach ? new Selection(mob,t) : null;
             }
         }
@@ -106,7 +128,7 @@ public final class Melee {
         for(Entity e:player.serverLevel().getAllEntities()) {
             if(e==player || e instanceof PartEntity<?> || e.isRemoved() || !e.isAlive() || e.isSpectator()
                     || e.isPassengerOfSameVehicle(player) || e.isInvisibleTo(player)) continue;
-            Selection s=candidate(e,eye,direction,end,reach);
+            Selection s=candidate(player,e,eye,direction,end,reach);
             if(s==null || !(s.distance()<wall))continue;
             if(best==null || s.distance()<best.distance() ||
                 (s.distance()==best.distance() && s.entity().getId()<best.entity().getId()))best=s;

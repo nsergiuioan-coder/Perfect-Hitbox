@@ -51,11 +51,15 @@ public final class Capture implements MultiBufferSource {
     private int vertices;
     private boolean invalid, ambiguous;
 
+    private static final boolean DIAGNOSTICS=Boolean.getBoolean("perfecthitbox.diagnostics")
+        || !Boolean.parseBoolean(System.getProperty("perfecthitbox.resample","true"));
+    public static boolean tracking(){return DIAGNOSTICS || observer!=null;}
     @SubscribeEvent public static void onFrame(RenderFrameEvent.Pre event) {
+        if(!tracking()){currentFrame++;return;}
         Preload.startFrame();
         ShadowPick.start(++currentFrame);
     }
-    @SubscribeEvent public static void onEnd(RenderFrameEvent.Post event) { ShadowPick.finish(); }
+    @SubscribeEvent public static void onEnd(RenderFrameEvent.Post event) { if(tracking())ShadowPick.finish(); }
     public static long frame() { return currentFrame; }
     static void forget(UUID id) { sizes.remove(id); }
     static void resetSizes() { sizes.clear(); }

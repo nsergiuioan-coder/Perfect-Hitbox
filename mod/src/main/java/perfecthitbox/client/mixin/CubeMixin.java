@@ -40,11 +40,13 @@ abstract class CubeMixin {
 
     @Inject(method="compile", at=@At("HEAD"))
     private void perfecthitbox$begin(PoseStack.Pose pose, VertexConsumer sink, int light, int overlay, int color, CallbackInfo ci) {
-        if (perfecthitbox$shape != null) Preload.begin(sink, perfecthitbox$shape, pose.pose());
+        if (perfecthitbox$shape != null && (perfecthitbox.client.ClickGeometry.sampling() || perfecthitbox.client.Capture.tracking()))
+            Preload.begin(sink, perfecthitbox$shape, pose.pose());
     }
 
     @Inject(method="compile", at=@At("RETURN"))
     private void perfecthitbox$end(PoseStack.Pose pose, VertexConsumer sink, int light, int overlay, int color, CallbackInfo ci) {
-        if (perfecthitbox$shape != null) Preload.end(sink);
+        if (perfecthitbox$shape != null && (perfecthitbox.client.ClickGeometry.sampling() || perfecthitbox.client.Capture.tracking()))
+            Preload.end(sink);
     }
 }

@@ -14,13 +14,14 @@ interface GeoRendererMixin {
         target="Lsoftware/bernie/geckolib/cache/object/GeoCube;quads()[Lsoftware/bernie/geckolib/cache/object/GeoQuad;"))
     private void perfecthitbox$begin(PoseStack stack, @Coerce Object cube, VertexConsumer sink,
                                      int light, int overlay, int color, CallbackInfo ci) {
-        if (Preload.enabled() && cube instanceof Preload.Baked baked && Preload.stockQuads(this))
+        if ((perfecthitbox.client.ClickGeometry.sampling() || perfecthitbox.client.Capture.tracking())
+                && Preload.enabled() && cube instanceof Preload.Baked baked && Preload.stockQuads(this))
             Preload.begin(sink, baked.perfecthitbox$getShape(), stack.last().pose());
     }
 
     @Inject(method="renderCube(Lcom/mojang/blaze3d/vertex/PoseStack;Lsoftware/bernie/geckolib/cache/object/GeoCube;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V", require=0, at=@At("RETURN"))
     private void perfecthitbox$end(PoseStack stack, @Coerce Object cube, VertexConsumer sink,
                                    int light, int overlay, int color, CallbackInfo ci) {
-        Preload.end(sink);
+        if(perfecthitbox.client.ClickGeometry.sampling() || perfecthitbox.client.Capture.tracking())Preload.end(sink);
     }
 }

@@ -1,8 +1,10 @@
-# Perfect Hitbox 0.4.0 · Posa automatica al clic
+# Perfect Hitbox 0.5.0 · Posa automatica al clic
 
 Versione sperimentale di combattimento per Minecraft 1.21.1 e NeoForge 21.1.268. Installare una sola versione del mod per profilo. Il server convalida gli attacchi corpo a corpo contro i mob. Vedere [installazione e limiti](../README.md).
 
-Il JAR con DLL verificato sul banco ha SHA-256 `225757150fdb29a1b938198351502f467f10827885bb49d0506be24545758e79`.
+Il JAR con DLL verificato sul banco ha SHA-256 `b97fb0cea795cbe620921e456c8619da3ac21a061168c8c22b44f0a52e89d5d7`.
+
+La raccolta della geometria di ogni fotogramma è disattivata nel gioco normale. Si attiva con `-Dperfecthitbox.diagnostics=true`, con un osservatore di laboratorio oppure disattivando il ricampionamento al clic. Le statistiche delle pose preparate per fotogramma descritte qui sotto riguardano il percorso diagnostico. La generazione automatica dei profili di collisione per il server è indipendente.
 
 ## Posa al clic
 

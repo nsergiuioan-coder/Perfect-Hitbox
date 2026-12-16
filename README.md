@@ -1,30 +1,27 @@
-# Perfect Hitbox 0.4.0 · Combattimento sperimentale
+# Perfect Hitbox 0.5.0
 
-Per Minecraft Java 1.21.1, NeoForge 21.1.268 e Java 21. Il JAR principale funziona su entrambe le distribuzioni. Provare prima su un mondo di test.
+Versione sperimentale per Minecraft Java 1.21.1, NeoForge 21.1.268 e Java 21.
 
-## Installazione
+## Installazione automatica
 
-- **Solo server.** Con il server spento, mettere `perfecthitbox-0.4.0.jar` nella cartella `mods` del server e riavviare. I giocatori possono entrare senza Perfect Hitbox se il resto del modpack lo consente. Il server convalida i bersagli delle richieste di attacco. Se il client vede solo aria e non invia un bersaglio, il server non inventa un attacco dal semplice gesto del braccio. F3+B rimane quello del client.
-- **Server e client.** Usare lo stesso JAR anche sul client per selezionare la superficie del modello al clic, anche oltre la scatola vanilla. La selezione dipende dal canale opzionale concordato con il server o dal server integrato. Un client con Perfect Hitbox collegato a un server privo del canale conserva la selezione normale.
-- **Aggiornamento.** Rimuovere le copie precedenti di Perfect Hitbox e del relativo adattatore. Il JAR principale non richiede adattatori. Il modulo Midnight della stessa versione resta opzionale e va solo sui client con il boss Midnight 1.0.0. Non installare il pacchetto ZIP o i JAR di laboratorio.
+Mettere una sola copia di `perfecthitbox-0.5.0.jar` nella cartella `mods` del server e del client. Rimuovere la versione precedente e il vecchio componente Midnight. Quest'ultimo è facoltativo e va solo nel client con Midnight 1.0.0. Per la normale generazione non servono file extra, comandi o argomenti JVM.
 
-## Generare i profili dei nuovi mob
+- **Giocatore singolo**. Entrare nel mondo. Il client locale prepara i dati mancanti mentre il server integrato continua la partita.
+- **Server dedicato**. Un amministratore fidato con privilegi di livello 4, la stessa mod e i modelli del modpack deve accedere una volta. Il server richiede i profili mancanti e li memorizza in `config/perfecthitbox/poses-v4`. Lasciare terminare la preparazione. Se l'amministratore si disconnette prima del termine, al prossimo accesso verranno richiesti i tipi mancanti. Il numero di profili riletti è nel log del server alla voce `Perfect Hitbox restored`.
+- **Solo server**. I giocatori possono entrare senza Perfect Hitbox se il resto del modpack lo consente. Si usano i dati della cache, i profili inclusi o le hitbox native. Un server senza dati del modello e senza alcun accesso amministrativo compatibile non può generare ogni profilo. Se il client manca la scatola e non invia un ID bersaglio, il server non trasforma il gesto del braccio in danno. F3+B rimane locale.
+- **Solo client**. Se il server non offre il canale di combattimento, rimane la selezione normale di Minecraft.
+- **Aggiornamenti**. La cache identifica il tipo e la versione della mod che ne possiede il namespace. Per cambi di sole risorse, modelli ridefiniti da altre mod o profili sospetti, a server spento spostare la cartella della cache fuori da config. I profili vecchi in `config/perfecthitbox-extra.bin.gz` e quelli integrati restano disponibili come riserva. La procedura opzionale di esportazione della 0.4.0 genera solo celle statiche.
 
-1. Su una copia locale fidata del modpack con Perfect Hitbox, aggiungere l'argomento JVM `-Dperfecthitbox.exportProfiles=true` e aprire un mondo di prova in giocatore singolo senza aprirlo in LAN.
-2. Attendere il messaggio in chat con il numero di profili e gli eventuali errori. Il client esamina il registro in gruppi di quattro tipi per fotogramma, crea entità temporanee senza inserirle nel mondo e misura tre pose per tipo. Controllare `latest.log` per gli errori. Se non ci sono profili nuovi non viene scritto alcun file. Verificare sempre data e numero dei profili.
-3. Rimuovere l'argomento JVM. Copiare il nuovo `perfecthitbox-export.bin.gz` dalla cartella di gioco dell'istanza in `config/perfecthitbox-extra.bin.gz` sul server spento. Riavviare e verificare in `latest.log` il messaggio `Perfect Hitbox loaded`. Per giocare in locale usare la cartella config dell'istanza e riavviare il gioco.
-4. Ripetere dopo cambi di mod o modelli. Il file è un pacchetto unico che sostituisce il precedente. I 160 profili integrati hanno precedenza. I multipart usano le parti effettive. Un file illeggibile viene ignorato. Per tornare ai profili integrati rimuovere il file e riavviare.
+## Cosa calcola il programma
 
-Il server legge solo il file locale scelto dall'amministratore. Non accetta modelli dai giocatori. L'esportatore usa la variante predefinita e approssima la superficie con celle. Usare un profilo generato con le stesse versioni dei modelli, perché i nomi dei tipi non identificano la versione. Su alcuni modelli il risultato può essere peggiore della scatola nativa. Per i risultati del test vedere il rapporto allegato.
+Il client dell'amministratore crea entità temporanee e campiona il renderer su più orientamenti. Quando il modello cambia nel tempo salva fino a 49 campioni per orientamento. Per gli elementi statici dipendenti dall'osservatore può campionare angoli di vista differenti. La registrazione è distribuita fra i fotogrammi. La compressione delle traiettorie avviene in un processo di lavoro della JVM. Durante il gioco normale il client interroga il renderer al clic. La diagnostica continua è facoltativa.
 
-## Cosa decide il server
+Il server usa le proprie coordinate, la direzione accettata, le rotazioni del mob, le dimensioni, la portata e il tempo di osservazione. Ricostruisce la superficie quando serve e riutilizza la posa se le condizioni coincidono. Le traiettorie riconosciute come cicliche vengono ripetute. Una sequenza non ciclica si ferma all'ultimo campione. Per i multipart vengono verificate le parti effettive esposte dal server. Il primo blocco e il primo bersaglio hanno precedenza. Un secondo tentativo su un mob nello stesso tick viene rifiutato.
 
-Sul thread del server la verifica intercetta la richiesta di attacco vanilla contro un mob o una sua parte, dopo il controllo del confine del mondo. Ricalcola origine, direzione, portata, limite del primo blocco e primo bersaglio intersecato a partire dallo stato locale. Il pacchetto propone soltanto un ID. Un secondo tentativo contro un mob nello stesso tick viene rifiutato. Non è previsto il riavvolgimento dello stato per compensare il ping.
+L'ID dell'attacco è una proposta. La mod ricalcola l'intersezione sul server e lascia che Minecraft e le altre mod gestiscano danno, annullamenti e immunità. La sincronizzazione controlla privilegi e richiesta pendente per ID, limiti di dati, dimensioni e indici. Non sostituisce un profilo già caricato. Un amministratore autorizzato può comunque fornire geometria inesatta. Usare account di fiducia e un profilo client con le risorse previste.
 
-- Per i mob multipart il server usa le parti selezionabili attuali, inclusa la loro implementazione di `clip`. Per Charybdis con Midnight questo comprende la superficie mobile del boss. Deve coincidere anche l’ID della parte.
-- Per gli altri mob conosciuti il JAR contiene profili di collisione generati offline per 160 tipi, con tre orientamenti della testa. Il server adatta il profilo a posizione, scala, dimensioni e rotazione correnti. Questi volumi approssimano l’animazione. Non seguono con esattezza gli arti, le varianti o le trasformazioni introdotte da altre mod o pacchetti di risorse.
-- Per i tipi nuovi senza profilo né parti il server verifica il raggio sulla scatola nativa. Il client può comunque interrogare il loro renderer. Un profilo mancante può quindi impedire di colpire una sporgenza.
+## Limiti
 
-Il controllo riguarda l’attacco corpo a corpo vanilla del giocatore. Proiettili, abilità con pacchetti propri, attacchi secondari ad area, PvP e collisioni di movimento restano fuori ambito. Minecraft e le altre mod continuano a decidere danni, cooldown ed eventuali immunità. La scansione delle entità al clic ha un costo proporzionale alla popolazione caricata, da valutare su server molto affollati. La versione è sperimentale.
+Il 99% è un obiettivo di prova per tipo, non una garanzia per qualunque movimento o modpack. L'animazione sul client può dipendere da fase locale, varianti, camminata, stato di attacco, transizioni, ping o effetti grafici. La rappresentazione non interpreta la trasparenza delle texture. Quando il modello supera i limiti di dimensione o cambia il numero di facce fra i campioni, restano disponibili i profili di riserva o la scatola nativa. La prima generazione ha un costo temporaneo. Il tempo di selezione cresce con le entità caricate.
 
-La [nota sul client](docs/preload.md) descrive il campionamento delle pose e le limitazioni dei renderer. Il rapporto 0.4.0 documenta i test e le differenze osservate.
+Il controllo copre l'attacco corpo a corpo vanilla del giocatore ai mob. Restano esclusi PvP, proiettili, pacchetti di abilità, danni ad area e collisioni di movimento. Vedere le [note sul client](docs/preload.md) e il rapporto 0.5.0 per le condizioni di misura.

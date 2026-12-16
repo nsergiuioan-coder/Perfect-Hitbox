@@ -28,6 +28,10 @@ abstract class EntityRenderMixin {
             render.call(renderer,entity,yaw,partial,stack,ClickGeometry.discard(),light);
             return;
         }
+        if(!Capture.tracking()) {
+            render.call(renderer,entity,yaw,partial,stack,buffers,light);
+            return;
+        }
         Capture capture = Capture.begin(entity.getUUID(), Capture.frame());
         capture.attach(buffers, stack);
         var pose = capture.prepare(renderer,entity,partial,stack.last().pose());

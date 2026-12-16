@@ -32,7 +32,7 @@ public final class ClickGeometry implements MultiBufferSource {
             stack.translate(offset.x,offset.y,offset.z);
             var buffers=new ClickGeometry(new Ray(new Vec(0,0,0),new Vec(0,0,1),1),1,0,0,0);
             buffers.export=new Assembler.Batch(null);
-            renderer.render(mob,0,1,stack,buffers,dispatcher.getPackedLightCoords(mob,1));
+            renderer.render(mob,mob.getYRot(),1,stack,buffers,dispatcher.getPackedLightCoords(mob,1));
             if(!stack.clear() || buffers.unsupported)throw new IllegalArgumentException("Unsupported model pass");
             return buffers.export.finish();
         } finally {sampling=false;}
