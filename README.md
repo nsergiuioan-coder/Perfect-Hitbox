@@ -1,10 +1,12 @@
-# Perfect Hitbox 0.5.0
+# Perfect Hitbox 0.5.2
 
 Versione sperimentale per Minecraft Java 1.21.1, NeoForge 21.1.268 e Java 21.
 
+La 0.5.2 distingue le animazioni che seguono l’età del mob da quelle che iniziano quando viene osservato. Per le geometrie complesse, il generatore riprova conservando gli indici dei triangoli che si appiattiscono, seleziona le facce maggiori entro il limite disponibile e può usare una posa rigida se la topologia cambia ancora. Nei modelli più elaborati può perdere dettagli o movimento. Il server mantiene i limiti di 1.024 triangoli e 30.000 byte per profilo.
+
 ## Installazione automatica
 
-Mettere una sola copia di `perfecthitbox-0.5.0.jar` nella cartella `mods` del server e del client. Rimuovere la versione precedente e il vecchio componente Midnight. Quest'ultimo è facoltativo e va solo nel client con Midnight 1.0.0. Per la normale generazione non servono file extra, comandi o argomenti JVM.
+Mettere una sola copia di `perfecthitbox-0.5.2.jar` nella cartella `mods` del server e del client. Rimuovere la versione precedente e il vecchio componente Midnight. Quest'ultimo è facoltativo e va solo nel client con Midnight 1.0.0. Per la normale generazione non servono file extra, comandi o argomenti JVM.
 
 - **Giocatore singolo**. Entrare nel mondo. Il client locale prepara i dati mancanti mentre il server integrato continua la partita.
 - **Server dedicato**. Un amministratore fidato con privilegi di livello 4, la stessa mod e i modelli del modpack deve accedere una volta. Il server richiede i profili mancanti e li memorizza in `config/perfecthitbox/poses-v4`. Lasciare terminare la preparazione. Se l'amministratore si disconnette prima del termine, al prossimo accesso verranno richiesti i tipi mancanti. Il numero di profili riletti è nel log del server alla voce `Perfect Hitbox restored`.
@@ -22,6 +24,6 @@ L'ID dell'attacco è una proposta. La mod ricalcola l'intersezione sul server e 
 
 ## Limiti
 
-Il 99% è un obiettivo di prova per tipo, non una garanzia per qualunque movimento o modpack. L'animazione sul client può dipendere da fase locale, varianti, camminata, stato di attacco, transizioni, ping o effetti grafici. La rappresentazione non interpreta la trasparenza delle texture. Quando il modello supera i limiti di dimensione o cambia il numero di facce fra i campioni, restano disponibili i profili di riserva o la scatola nativa. La prima generazione ha un costo temporaneo. Il tempo di selezione cresce con le entità caricate.
+Il 99% è un obiettivo di prova per tipo, non una garanzia per qualunque movimento o modpack. L'animazione sul client può dipendere da fase locale, varianti, camminata, stato di attacco, transizioni, ping o effetti grafici. La rappresentazione non interpreta la trasparenza delle texture. Quando il generatore non riesce a produrre un profilo valido, restano disponibili i profili di riserva o la scatola nativa. La prima generazione ha un costo temporaneo. Il tempo di selezione cresce con le entità caricate.
 
-Il controllo copre l'attacco corpo a corpo vanilla del giocatore ai mob. Restano esclusi PvP, proiettili, pacchetti di abilità, danni ad area e collisioni di movimento. Vedere le [note sul client](docs/preload.md) e il rapporto 0.5.0 per le condizioni di misura.
+Il controllo copre l'attacco corpo a corpo vanilla del giocatore ai mob. Restano esclusi PvP, proiettili, pacchetti di abilità, danni ad area e collisioni di movimento. Vedere le [note sul client](docs/preload.md) e il rapporto 0.5.2 per le condizioni di misura.

@@ -71,13 +71,22 @@ public final class Melee {
 
     private static final Map<ServerPlayer,Map<Mob,Clock>> clocks=new WeakHashMap<>();
     private static final class Clock {
+        final int tracked;
         int origin,first;
-        Clock(int origin,int first){this.origin=origin;this.first=first;}
+        Clock(int tracked){this.tracked=tracked;origin=-1;}
+        int elapsed(int age,boolean followsAge){
+            // Age-driven animation starts at tick one on the receiving client.
+            if(followsAge)return Math.max(0,age-tracked-1);
+            if(origin<0)origin=age;
+            int elapsed=Math.max(0,age-origin);
+            if(first==0 && elapsed>0)first=Math.min(12,elapsed);
+            return elapsed;
+        }
     }
     @net.neoforged.bus.api.SubscribeEvent
     public static void track(net.neoforged.neoforge.event.entity.player.PlayerEvent.StartTracking event){
         if(event.getEntity() instanceof ServerPlayer player && event.getTarget() instanceof Mob mob)
-            clocks.computeIfAbsent(player,k->new WeakHashMap<>()).put(mob,new Clock(mob.tickCount,1));
+            clocks.computeIfAbsent(player,k->new WeakHashMap<>()).put(mob,new Clock(mob.tickCount));
     }
     private static Selection candidate(ServerPlayer player,Entity entity,Vec3 eye,Vec3 direction,Vec3 end,double reach) {
         if(entity instanceof Mob mob) {
@@ -97,10 +106,9 @@ public final class Melee {
                 double head=Mth.wrapDegrees(mob.yHeadRot-mob.yBodyRot);
                 int elapsed=0,first=1;
                 if(profile!=null && profile.moving()){
-                    Clock clock=clocks.computeIfAbsent(player,k->new WeakHashMap<>()).computeIfAbsent(mob,k->new Clock(mob.tickCount,0));
-                    elapsed=Math.max(0,mob.tickCount-clock.origin);
-                    if(clock.first==0 && elapsed>0)clock.first=Math.min(12,elapsed);
-                    first=clock.first;
+                    Clock clock=clocks.computeIfAbsent(player,k->new WeakHashMap<>()).computeIfAbsent(mob,k->new Clock(0));
+                    elapsed=clock.elapsed(mob.tickCount,profile.followsAge());
+                    first=profile.followsAge()?1:clock.first;
                 }
                 double t=profile!=null ? profile.distance(ray,width,height,mob.yBodyRot,head,mob.getXRot(),elapsed,first)
                     : PROFILES.distance(name,ray,width,height,mob.yBodyRot,head);

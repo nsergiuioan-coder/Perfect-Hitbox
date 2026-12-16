@@ -50,6 +50,9 @@ public final class PoseProfile {
     }
     public int cost(){return curves.cost();}
     public boolean moving(){return !view && curves.step!=0;}
+    /** A delayed second capture picked the full delay. In that case the
+     * renderer follows entity age, even before the first sampled click. */
+    public boolean followsAge(){return moving() && curves.start==12 && curves.period==0;}
     public int faces(){return indices.length/3;}
     // Interpolate the constant, sine and cosine components of each rotation.
     private static double[] weights(double angle,double step) {

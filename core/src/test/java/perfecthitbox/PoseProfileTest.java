@@ -6,6 +6,18 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PoseProfileTest {
+    @Test void delayedCaptureDistinguishesAgeFromRelativeTime() throws IOException {
+        short[][][] frames=new short[9][MotionCurves.TICKS][9];
+        for(var angle:frames)for(int t=0;t<angle.length;t++){
+            angle[t][0]=(short)(t+1);
+            angle[t][3]=4095;
+            angle[t][7]=4095;
+        }
+        assertTrue(PoseProfile.read(MotionCurves.encode(frames,true,12,0)).followsAge());
+        assertFalse(PoseProfile.read(MotionCurves.encode(frames,true,5,0)).followsAge());
+        assertFalse(PoseProfile.read(MotionCurves.encode(frames,true,12,8)).followsAge());
+        assertFalse(PoseProfile.read(MotionCurves.encode(frames,true,12,0,true)).followsAge());
+    }
     private static byte[] encode() throws IOException {
         var frames=new Surface[9];
         for(int i=0;i<9;i++) {
