@@ -1,0 +1,17 @@
+$ErrorActionPreference = 'Stop'
+Push-Location (Resolve-Path "$PSScriptRoot/..")
+try {
+    $cp = (Get-Content ../../work/neo/launch.json -Raw | ConvertFrom-Json).compile
+    $dir = 'build/preload-smoke'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $argsPath = "$dir/classpath.args"
+    $jar = 'mod/build/libs/perfecthitbox-0.3.0.jar'
+    $line = '-cp "' + $jar + ';' + $dir + ';' + $cp.Replace('\','/') + '"'
+    [IO.File]::WriteAllText((Join-Path (Get-Location) $argsPath), $line)
+    javac -proc:none "@$argsPath" -d $dir lab/fixture/PreloadSmoke.java
+    if ($LASTEXITCODE) { throw 'Fixture compile failed' }
+    foreach ($value in 'true','false') {
+        java "-Dperfecthitbox.preload=$value" "@$argsPath" perfecthitbox.client.PreloadSmoke $value
+        if ($LASTEXITCODE) { throw "Preload smoke failed for $value" }
+    }
+} finally { Pop-Location }

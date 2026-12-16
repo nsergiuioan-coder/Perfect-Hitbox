@@ -25,7 +25,9 @@ abstract class EntityRenderMixin {
             float partial, PoseStack stack, MultiBufferSource buffers, int light, Operation<Void> render) {
         Capture capture = Capture.begin(entity.getUUID(), Capture.frame());
         capture.attach(buffers, stack);
-        render.call(renderer, entity, yaw, partial, stack, capture, light);
-        capture.publish(partial);
+        var pose = capture.prepare(renderer,entity,partial,stack.last().pose());
+        render.call(renderer, entity, yaw, partial, stack, pose==null ? capture : buffers, light);
+        if (pose==null) capture.publish(partial);
+        else capture.publishPrepared(partial,pose);
     }
 }

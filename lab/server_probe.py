@@ -25,6 +25,19 @@ def check_core():
                 raise ValueError(f"{path} differs in product")
         for path in mod.namelist():
             body = path.lower().encode() + mod.read(path).lower()
+            # Only the optional @Pseudo target strings and override guard are expected.
+            # A class reference or method parameter using a Gecko type still fails.
+            if path == "perfecthitbox/client/mixin/GeoCubeMixin.class":
+                body = body.replace(b"software.bernie.geckolib.cache.object.geocube", b"", 1)
+            if path == "perfecthitbox/client/mixin/GeoRendererMixin.class":
+                body = body.replace(b"software.bernie.geckolib.renderer.georenderer", b"", 1)
+                body = body.replace(b"rendercube(lcom/mojang/blaze3d/vertex/posestack;"
+                                    b"lsoftware/bernie/geckolib/cache/object/geocube;"
+                                    b"lcom/mojang/blaze3d/vertex/vertexconsumer;iii)v", b"", 1)
+                body = body.replace(b"lsoftware/bernie/geckolib/cache/object/geocube;quads()"
+                                    b"[lsoftware/bernie/geckolib/cache/object/geoquad;", b"", 1)
+            if path == "perfecthitbox/client/Preload$1.class":
+                body = body.replace(b"software.bernie.geckolib.renderer.georenderer", b"", 1)
             if any(w in body for w in (b"tensura", b"geckolib", b"charybdis", b"bench/", b"midnight")):
                 raise ValueError(f"Forbidden dependency in {path}")
     with tempfile.TemporaryDirectory() as tmp:

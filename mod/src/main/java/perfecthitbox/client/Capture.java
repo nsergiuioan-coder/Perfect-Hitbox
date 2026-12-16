@@ -31,13 +31,20 @@ public final class Capture implements MultiBufferSource {
                          long startedNs, long finishedNs) {}
 
     private static long currentFrame;
-    private static Consumer<Sample> observer = sample -> {};
+    private static Consumer<Sample> observer;
     private final UUID id;
     private final long frame;
     private final long startedNs = System.nanoTime();
     private ShadowPick.Placement placement;
     private static final LinkedHashMap<UUID, Assembler.Layout> sizes = new LinkedHashMap<>();
     private Assembler.Batch batch;
+    private final List<VertexTap> taps = new ArrayList<>();
+    private Preload.Frame prepared;
+    private boolean raw;
+    private VertexTap provisional;
+    private Preload.Frame provisionalPose;
+    private int provisionalIndex, provisionalCount, nonSkipped;
+    private boolean provisionalRaw;
     private final List<String> passes = new ArrayList<>();
     private MultiBufferSource delegate;
     private final Matrix4f inverse = new Matrix4f();
@@ -86,16 +93,16 @@ public final class Capture implements MultiBufferSource {
         VillagerProfessionLayer.class, WardenEmissiveLayer.class, WitchItemLayer.class,
         WitherArmorLayer.class, WolfArmorLayer.class, WolfCollarLayer.class);
 
-    @Override public VertexConsumer getBuffer(RenderType type) { return buffer(type, RenderPass.BODY); }
+    @Override public VertexConsumer getBuffer(RenderType type) { return buffer(type, RenderPass.BODY, true); }
 
     public MultiBufferSource layer(RenderLayer<?, ?> layer) {
-        if (layer.getClass() == SheepFurLayer.class) return this;
+        if (layer.getClass() == SheepFurLayer.class) return type -> buffer(type, RenderPass.BODY, false);
         RenderPass kind = DECORATIONS.contains(layer.getClass()) ? RenderPass.SKIP : RenderPass.AMBIGUOUS;
         // An inactive layer may render nothing. Mark ambiguity only on a real request.
-        return type -> buffer(type, kind);
+        return type -> buffer(type, kind, false);
     }
 
-    private VertexConsumer buffer(RenderType type, RenderPass layer) {
+    private VertexConsumer buffer(RenderType type, RenderPass layer, boolean root) {
         VertexConsumer original = delegate.getBuffer(type);
         if (invalid) return original;
         try {
@@ -108,10 +115,20 @@ public final class Capture implements MultiBufferSource {
             if (kind == RenderPass.BODY && (mode == null || type.format() != DefaultVertexFormat.NEW_ENTITY))
                 kind = RenderPass.AMBIGUOUS;
             passes.add(type.name + "/" + kind);
+            if (kind!=RenderPass.SKIP) nonSkipped++;
+            if (Preload.enabled() && nonSkipped==1 && kind==RenderPass.AMBIGUOUS &&
+                    RenderPass.provisional(type.name,layer,root,
+                        mode==Assembler.Mode.QUADS && type.format()==DefaultVertexFormat.NEW_ENTITY)) {
+                provisionalIndex=passes.size()-1;
+                provisional=new VertexTap(original,this,mode,-1);
+                return provisional;
+            }
             if (kind == RenderPass.AMBIGUOUS) ambiguous = true;
             if (kind == RenderPass.BODY) {
-                if (batch == null) batch = new Assembler.Batch(sizes.get(id));
-                return new VertexTap(original, this, batch.open(mode));
+                var tap = new VertexTap(original, this, mode, taps.size());
+                taps.add(tap);
+                if (batch != null) tap.stream = batch.open(mode);
+                return tap;
             }
         } catch (RuntimeException error) {
             invalid = true;
@@ -119,14 +136,41 @@ public final class Capture implements MultiBufferSource {
         return original;
     }
 
-    void accept(Assembler stream, float x, float y, float z) {
+    void invalidate() { invalid=true; }
+
+    boolean offer(Preload.Shape shape, Matrix4f pose, int pass, int count) {
+        if (invalid || raw || !inverse.isAffine()) return false;
+        if (pass<0) {
+            if (nonSkipped!=1 || provisionalRaw) return false;
+            if ((provisionalCount+=count)>1048576) { invalid=true; return false; }
+            if (provisionalPose==null) provisionalPose=new Preload.Frame(inverse);
+            provisionalPose.add(shape,pose,0);
+            return true;
+        }
+        if ((vertices += count)>1048576) { invalid=true; return false; }
+        if (prepared==null) prepared=new Preload.Frame(inverse);
+        prepared.add(shape,pose,pass);
+        return true;
+    }
+
+    private void materialize() {
+        if (batch!=null) return;
+        batch=new Assembler.Batch(sizes.get(id));
+        for (VertexTap tap:taps) tap.stream=batch.open(tap.mode);
+        if (prepared!=null) prepared.emit(taps);
+    }
+
+    void accept(VertexTap tap, float x, float y, float z) {
         if (invalid) return;
+        if (tap==provisional) { provisionalRaw=true; return; }
         try {
             if (++vertices > 1048576) {
                 invalid = true;
                 return;
             }
-            stream.accept(
+            raw=true;
+            materialize();
+            tap.stream.accept(
                 inverse.m00()*x + inverse.m10()*y + inverse.m20()*z + inverse.m30(),
                 inverse.m01()*x + inverse.m11()*y + inverse.m21()*z + inverse.m31(),
                 inverse.m02()*x + inverse.m12()*y + inverse.m22()*z + inverse.m32());
@@ -136,8 +180,9 @@ public final class Capture implements MultiBufferSource {
     }
 
     public Optional<Surface> end() {
-        if (invalid || batch == null) return Optional.empty();
+        if (invalid || taps.isEmpty()) return Optional.empty();
         try {
+            materialize();
             Surface surface = batch.finish();
             sizes.put(id, batch.layout());
             if (sizes.size() > 512) sizes.pollFirstEntry();
@@ -148,12 +193,45 @@ public final class Capture implements MultiBufferSource {
         return Optional.empty();
     }
 
+    public Preload.Prepared prepare(net.minecraft.client.renderer.entity.EntityRenderer<?> renderer,
+                                    net.minecraft.world.entity.Entity entity, float partial, Matrix4f dispatch) {
+        if (!Preload.hasAdapters() || observer!=null || invalid || placement==null) return null;
+        try {
+            if (placement.state()!=ShadowPick.Status.READY) return null;
+            return Preload.prepare(renderer,entity,partial,dispatch);
+        } catch (RuntimeException | LinkageError error) {
+            Preload.failed();
+            return null;
+        }
+    }
+
+    public void publishPrepared(float partial, Preload.Prepared pose) {
+        prepared=new Preload.Frame(pose);
+        publish(partial);
+    }
+
     public void publish(float partial) {
         try {
-            Sample sample = new Sample(id, frame, partial, end(), vertices, List.copyOf(passes),
+            if (provisional!=null) {
+                provisional.end();
+                if (RenderPass.acceptProvisional(nonSkipped,
+                        provisionalPose!=null && !provisionalPose.empty(), provisionalRaw || raw, invalid || ambiguous)) {
+                    prepared=provisionalPose;
+                    vertices=provisionalCount;
+                    taps.add(provisional);
+                    passes.set(provisionalIndex,"entity_translucent/BODY");
+                    Preload.translucent();
+                } else ambiguous=true;
+            }
+            for (VertexTap tap:taps) tap.end();
+            boolean fast=prepared!=null && !raw;
+            boolean output=observer!=null;
+            var surface=fast && !output ? Optional.<Surface>empty() : end();
+            Preload.report(prepared!=null,raw,output);
+            Sample sample = new Sample(id, frame, partial, surface, vertices, List.copyOf(passes),
                 ambiguous, invalid, startedNs, System.nanoTime());
-            if (placement != null) ShadowPick.publish(placement, sample);
-            observer.accept(sample);
+            if (placement != null) ShadowPick.publish(placement, sample, fast ? prepared : null);
+            if (output) observer.accept(sample);
         } catch (RuntimeException error) {
             LogUtils.getLogger().warn("Discarding failed geometry observation", error);
         }

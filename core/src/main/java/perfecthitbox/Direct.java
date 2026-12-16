@@ -20,7 +20,7 @@ public final class Direct {
     }
 
     /** Treat hits within four ULPs of a finite wall as ties, allowing for rounding in both distances. */
-    static double exclusiveWallLimit(double wallDistance) {
+    public static double exclusiveWallLimit(double wallDistance) {
         return Double.isFinite(wallDistance) ? wallDistance - 4 * Math.ulp(wallDistance) : wallDistance;
     }
 

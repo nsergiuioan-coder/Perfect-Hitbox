@@ -3,6 +3,16 @@ package perfecthitbox;
 public enum RenderPass {
     BODY, SKIP, AMBIGUOUS;
 
+    /** A provisional pass stays separate from ordinary body geometry until
+     * the complete draw has proved it contains only prepared cubes. */
+    public static boolean provisional(String name, RenderPass layer, boolean root, boolean entityQuads) {
+        return root && layer==BODY && entityQuads && "entity_translucent".equals(name);
+    }
+
+    public static boolean acceptProvisional(int nonSkipped, boolean prepared, boolean raw, boolean invalid) {
+        return nonSkipped==1 && prepared && !raw && !invalid;
+    }
+
     /** Render type alone cannot distinguish every translucent body from an effect. */
     public static RenderPass classify(String name, RenderPass layer) {
         if (layer != BODY) return layer;

@@ -41,7 +41,7 @@ public final class ShadowPick {
         }
     }
     private record Pose(Placement placement, Status status, long startedNs, long finishedNs,
-                        SurfaceIndex.Target target) {}
+                        SurfaceIndex.Target target, Preload.Frame prepared) {}
     private record Before(Reading exact, Reading prediction) {}
 
     private static final int LIMIT = 512;
@@ -75,6 +75,7 @@ public final class ShadowPick {
     }
 
     public static void reload() {
+        Preload.reload();
         resourceEpoch++;
         reset();
     }
@@ -146,7 +147,7 @@ public final class ShadowPick {
         return new Placement(key(id, Capture.frame()), e, origin, e.position(), e.getBbWidth(), e.getBbHeight(), scale(e));
     }
 
-    static void publish(Placement placement, Capture.Sample sample) {
+    static void publish(Placement placement, Capture.Sample sample, Preload.Frame prepared) {
         UUID id = sample.id();
         if (!placement.key.equals(key(id, Capture.frame())) || placement.entity.isRemoved()) return;
         if (!current.containsKey(id) && current.size() >= LIMIT) {
@@ -158,6 +159,10 @@ public final class ShadowPick {
         SurfaceIndex.Target target = null;
         if (sample.invalid()) status = Status.INVALID;
         else if (sample.ambiguous()) status = Status.AMBIGUOUS;
+        else if (prepared!=null) {
+            if (prepared.empty()) status=Status.EMPTY;
+            else status=store.reserve(placement.key,prepared.bytes()) ? Status.READY : Status.BUDGET;
+        }
         else if (sample.surface().isEmpty()) status = Status.EMPTY;
         else {
             store.put(placement.key, sample.surface().get());
@@ -165,7 +170,7 @@ public final class ShadowPick {
             if (status == Status.READY)
                 target = new SurfaceIndex.Target(placement.origin, sample.surface().get());
         }
-        current.put(id, new Pose(placement, status, sample.startedNs(), sample.finishedNs(), target));
+        current.put(id, new Pose(placement, status, sample.startedNs(), sample.finishedNs(), target, status==Status.READY ? prepared : null));
         updateNs += System.nanoTime() - start;
     }
 
@@ -196,8 +201,14 @@ public final class ShadowPick {
         if (state != Status.READY) return missing(state);
         Hit hit = null;
         if (pose.status == Status.READY) {
-            if (store.current(p.key).isEmpty()) return missing(Status.MISSING);
-            hit = pose.target.first(request.ray, request.wallDistance).orElse(null);
+            if (!store.contains(p.key)) return missing(Status.MISSING);
+            try {
+                hit = (pose.prepared!=null
+                    ? pose.prepared.first(p.origin,request.ray,request.wallDistance)
+                    : pose.target.first(request.ray,request.wallDistance)).orElse(null);
+            } catch (RuntimeException | LinkageError failure) {
+                return missing(Status.INVALID);
+            }
         }
         return new Reading(pose.status, p.key, p.origin, pose.startedNs, pose.finishedNs, hit);
     }
