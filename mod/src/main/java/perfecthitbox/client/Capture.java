@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.logging.LogUtils;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -35,7 +36,8 @@ public final class Capture implements MultiBufferSource {
     private final long frame;
     private final long startedNs = System.nanoTime();
     private ShadowPick.Placement placement;
-    private final List<Assembler> streams = new ArrayList<>();
+    private static final LinkedHashMap<UUID, Assembler.Layout> sizes = new LinkedHashMap<>();
+    private Assembler.Batch batch;
     private final List<String> passes = new ArrayList<>();
     private MultiBufferSource delegate;
     private final Matrix4f inverse = new Matrix4f();
@@ -45,6 +47,8 @@ public final class Capture implements MultiBufferSource {
     @SubscribeEvent public static void onFrame(RenderFrameEvent.Pre event) { ShadowPick.start(++currentFrame); }
     @SubscribeEvent public static void onEnd(RenderFrameEvent.Post event) { ShadowPick.finish(); }
     public static long frame() { return currentFrame; }
+    static void forget(UUID id) { sizes.remove(id); }
+    static void resetSizes() { sizes.clear(); }
     public static void observe(Consumer<Sample> listener) { observer = listener; }
 
     private Capture(UUID id, long frame) {
@@ -106,9 +110,8 @@ public final class Capture implements MultiBufferSource {
             passes.add(type.name + "/" + kind);
             if (kind == RenderPass.AMBIGUOUS) ambiguous = true;
             if (kind == RenderPass.BODY) {
-                Assembler stream = new Assembler(mode);
-                streams.add(stream);
-                return new VertexTap(original, this, stream);
+                if (batch == null) batch = new Assembler.Batch(sizes.get(id));
+                return new VertexTap(original, this, batch.open(mode));
             }
         } catch (RuntimeException error) {
             invalid = true;
@@ -133,9 +136,11 @@ public final class Capture implements MultiBufferSource {
     }
 
     public Optional<Surface> end() {
-        if (invalid || streams.isEmpty()) return Optional.empty();
+        if (invalid || batch == null) return Optional.empty();
         try {
-            Surface surface = Assembler.finish(streams);
+            Surface surface = batch.finish();
+            sizes.put(id, batch.layout());
+            if (sizes.size() > 512) sizes.pollFirstEntry();
             if (surface.faceCount() > 0) return Optional.of(surface);
         } catch (RuntimeException error) {
             invalid = true;

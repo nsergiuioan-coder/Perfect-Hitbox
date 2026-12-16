@@ -25,7 +25,7 @@ public final class ShadowPick {
     public record Reading(Status status, PoseKey key, Vec origin, long startedNs, long finishedNs, Hit hit) {}
     public record Candidate(UUID entity, Reading atPick, Reading prediction, Reading atEnd) {}
     public record Frame(Request request, List<Candidate> candidates, int overflow,
-                        long pickWorkNs, long endWorkNs, long completedNs) {}
+                        long pickWorkNs, long endWorkNs, long completedNs, long updateNs) {}
 
     private static float scale(Entity entity) {
         return entity instanceof LivingEntity living ? living.getScale() : 1;
@@ -40,7 +40,8 @@ public final class ShadowPick {
             return Status.READY;
         }
     }
-    private record Pose(Placement placement, Status status, long startedNs, long finishedNs) {}
+    private record Pose(Placement placement, Status status, long startedNs, long finishedNs,
+                        SurfaceIndex.Target target) {}
     private record Before(Reading exact, Reading prediction) {}
 
     private static final int LIMIT = 512;
@@ -48,7 +49,7 @@ public final class ShadowPick {
     private static final Map<UUID, Before> before = new LinkedHashMap<>();
     private static final Map<UUID, Status> discarded = new HashMap<>();
     private static Map<UUID, Pose> current = new LinkedHashMap<>(), previous = new LinkedHashMap<>();
-    private static long worldEpoch, resourceEpoch, pickWorkNs;
+    private static long worldEpoch, resourceEpoch, pickWorkNs, updateNs;
     private static ClientLevel world;
     private static Entity rendering;
     private static Vec camera;
@@ -63,6 +64,7 @@ public final class ShadowPick {
 
     private static void reset() {
         store.clear();
+        Capture.resetSizes();
         current.clear();
         previous.clear();
         before.clear();
@@ -99,6 +101,7 @@ public final class ShadowPick {
         previous.remove(id);
         before.remove(id);
         store.remove(id);
+        Capture.forget(id);
         if (discarded.size() < LIMIT) discarded.put(id, reason);
     }
 
@@ -113,6 +116,7 @@ public final class ShadowPick {
         request = null;
         latest = null;
         overflow = 0;
+        updateNs = 0;
         before.clear();
         store.advance(frame);
         var spare = previous;
@@ -149,15 +153,20 @@ public final class ShadowPick {
             overflow++;
             return;
         }
+        long start = System.nanoTime();
         Status status;
+        SurfaceIndex.Target target = null;
         if (sample.invalid()) status = Status.INVALID;
         else if (sample.ambiguous()) status = Status.AMBIGUOUS;
         else if (sample.surface().isEmpty()) status = Status.EMPTY;
         else {
             store.put(placement.key, sample.surface().get());
             status = store.current(placement.key).isPresent() ? Status.READY : Status.BUDGET;
+            if (status == Status.READY)
+                target = new SurfaceIndex.Target(placement.origin, sample.surface().get());
         }
-        current.put(id, new Pose(placement, status, sample.startedNs(), sample.finishedNs()));
+        current.put(id, new Pose(placement, status, sample.startedNs(), sample.finishedNs(), target));
+        updateNs += System.nanoTime() - start;
     }
 
     public static void trace(Entity cameraEntity, float partial, double reach, HitResult terrain) {
@@ -187,11 +196,8 @@ public final class ShadowPick {
         if (state != Status.READY) return missing(state);
         Hit hit = null;
         if (pose.status == Status.READY) {
-            Surface mesh = store.current(p.key).orElseThrow();
-            Ray ray = request.ray;
-            Vec o = ray.origin(), t = p.origin;
-            var local = new Ray(new Vec(o.x()-t.x(), o.y()-t.y(), o.z()-t.z()), ray.unitDirection(), ray.reach());
-            hit = Direct.first(local, mesh, request.wallDistance).orElse(null);
+            if (store.current(p.key).isEmpty()) return missing(Status.MISSING);
+            hit = pose.target.first(request.ray, request.wallDistance).orElse(null);
         }
         return new Reading(pose.status, p.key, p.origin, pose.startedNs, pose.finishedNs, hit);
     }
@@ -228,7 +234,7 @@ public final class ShadowPick {
                     prior == null ? absent : prior.prediction, read(id, current.get(id), request.frame)));
             }
             long end = System.nanoTime();
-            latest = new Frame(request, List.copyOf(results), overflow, pickWorkNs, end-start, end);
+            latest = new Frame(request, List.copyOf(results), overflow, pickWorkNs, end-start, end, updateNs);
         } catch (RuntimeException error) {
             LogUtils.getLogger().warn("Discarding failed frame observation", error);
         } finally {

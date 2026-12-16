@@ -8,6 +8,44 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
 class AssemblerTest {
+    @Test void hintedPassesCanInterleaveGrowShrinkAndNeverOverwriteSnapshots() {
+        Assembler.Layout hint = null;
+        Surface previous = null;
+        for (int n : new int[]{1,1,3,2,2,0}) {
+            var packed = new Assembler.Batch(hint);
+            var a = packed.open(Assembler.Mode.QUADS);
+            var b = packed.open(Assembler.Mode.QUADS);
+            for (int i=0; i<4; i++) {
+                if (n>0) a.accept(i%2,i/2,n);
+                b.accept(i%2,i/2,4);
+            }
+            for (int j=1; j<n; j++)
+                for (int i=0; i<4; i++) a.accept(i%2,i/2,n);
+            var surface = packed.finish();
+            assertEquals(2*n+2, surface.faceCount());
+            assertEquals(4*n, surface.indices()[6*n]);
+            assertEquals(4, surface.xyz()[12*n+2]);
+            assertThrows(IllegalStateException.class, () -> b.accept(0,0,0));
+            if (previous != null) {
+                assertNotSame(previous.xyz(), surface.xyz());
+                assertEquals(4, previous.xyz()[previous.xyz().length-1]);
+            }
+            previous = surface;
+            hint = packed.layout();
+        }
+    }
+
+    @Test void sameVertexCountDifferentFaceCount() {
+        Assembler.Layout hint = null;
+        for (int z : new int[]{0,0,1,1,0}) {
+            var batch = new Assembler.Batch(hint);
+            var a = batch.open(Assembler.Mode.QUADS);
+            a.accept(0,0,0); a.accept(1,0,0); a.accept(1,1,0); a.accept(1,1,z);
+            assertEquals(z+1, batch.finish().faceCount());
+            hint = batch.layout();
+        }
+    }
+
     private static Assembler abc() {
         var stream = new Assembler(Assembler.Mode.QUADS);
         stream.accept(0, 0, 0);

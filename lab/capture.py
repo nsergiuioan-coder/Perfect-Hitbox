@@ -75,9 +75,12 @@ def prepare(profile, fixture, product=True):
             shutil.copyfile(WORK / name, mods / Path(name).name)
     shutil.copyfile(jar, mods / "control.jar")
     cp += os.pathsep + str(jar)
-    if product:
+    if product or fixture == "Timing.java":
         product_jar, = (ROOT / "mod/build/libs").glob("perfecthitbox-*.jar")
-        shutil.copyfile(product_jar, mods / "perfecthitbox.jar")
+        # Compile identical fixture classes for A/B. The optional observer is only
+        # loaded in B. A has no product on its game classpath or in its mods.
+        if product:
+            shutil.copyfile(product_jar, mods / "perfecthitbox.jar")
         cp += os.pathsep + str(product_jar)
     classes = profile / "fixture"
     sources = [LAB / "fixture" / fixture]
