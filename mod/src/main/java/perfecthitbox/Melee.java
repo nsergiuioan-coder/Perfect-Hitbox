@@ -79,7 +79,7 @@ public final class Melee {
             if(followsAge)return Math.max(0,age-tracked-1);
             if(origin<0)origin=age;
             int elapsed=Math.max(0,age-origin);
-            if(first==0 && elapsed>0)first=Math.min(12,elapsed);
+            if(first==0 && elapsed>0)first=elapsed;
             return elapsed;
         }
     }

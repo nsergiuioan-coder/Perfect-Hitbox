@@ -64,7 +64,7 @@ public final class PoseSync {
     @SubscribeEvent public static void stop(ServerStoppedEvent event){clear();}
     @SubscribeEvent public static void start(ServerStartedEvent event){
         clear();
-        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v4");
+        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v5");
         for(var type:BuiltInRegistries.ENTITY_TYPE) {
             if(!DefaultAttributes.hasSupplier(type))continue;
             var id=BuiltInRegistries.ENTITY_TYPE.getKey(type);

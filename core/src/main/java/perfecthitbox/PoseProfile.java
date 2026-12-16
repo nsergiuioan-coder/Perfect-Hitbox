@@ -38,21 +38,21 @@ public final class PoseProfile {
     public static PoseProfile read(byte[] data) throws IOException {
         if(data.length>MAX_BYTES)throw new IOException("Payload size");
         try(var in=new DataInputStream(new BufferedInputStream(new InflaterInputStream(new ByteArrayInputStream(data))))){
-            if(in.readInt()!=0x50485034)throw new IOException("Unknown pose format");
+            int format=in.readInt();
+            if(format!=0x50485034 && format!=0x50485035)throw new IOException("Unknown pose format");
             boolean rotates=in.readBoolean();
             boolean view=in.readBoolean();
             int n=in.readUnsignedShort();
             if(n<1 || n>MAX_FACES)throw new IOException("Face count");
-            var curves=MotionCurves.read(in,n);
+            var curves=MotionCurves.read(in,n,format==0x50485035);
             if(view && curves.step==0)throw new IOException("Empty view profile");
             return new PoseProfile(curves,rotates,view);
         }
     }
     public int cost(){return curves.cost();}
     public boolean moving(){return !view && curves.step!=0;}
-    /** A delayed second capture picked the full delay. In that case the
-     * renderer follows entity age, even before the first sampled click. */
-    public boolean followsAge(){return moving() && curves.start==12 && curves.period==0;}
+    /** Inferred by comparing independent first renders with continuous playback. */
+    public boolean followsAge(){return moving() && curves.ageDriven;}
     public int faces(){return indices.length/3;}
     // Interpolate the constant, sine and cosine components of each rotation.
     private static double[] weights(double angle,double step) {

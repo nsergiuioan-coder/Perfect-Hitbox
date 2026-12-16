@@ -12,6 +12,11 @@ final class PoseRecorder {
     private Mob current;
     private final short[][][] frames=new short[9][MotionCurves.TICKS][];
     private final short[][] delayed=new short[4][];
+    private static final int[] PROBES={10,23,37};
+    private long ageError,relativeError;
+    private boolean ageDriven;
+    private int gap=2;
+    private short[][][] sparse;
     private int angle=-2,tick;
     private boolean moving,rotates=true,view,preserveSlots,rigid;
     private Surface neutral;
@@ -21,7 +26,7 @@ final class PoseRecorder {
     PoseRecorder(Mob mob){prototype=mob;}
 
     private short[] sample(Minecraft mc,int body,int key,int age) throws IOException {
-        if(age==0)current=(Mob)prototype.getType().create(mc.level);
+        if(age==0 || current==null)current=(Mob)prototype.getType().create(mc.level);
         current.tickCount=age+1;
         current.moveTo(0,83,0,body,PoseProfile.pitch(key));
         current.yBodyRot=current.yBodyRotO=body;
@@ -55,6 +60,7 @@ final class PoseRecorder {
     boolean advance(Minecraft mc) throws IOException {
         try{return step(mc);}
         catch(ChangedTopology ex){
+            if(angle>=9){sparse=null;ageDriven=false;return true;}
             if(preserveSlots){
                 // A renderer genuinely swapped meshes. Keep a single valid
                 // neutral capture instead of mixing incompatible poses.
@@ -69,6 +75,7 @@ final class PoseRecorder {
         }
     }
     private boolean step(Minecraft mc) throws IOException {
+        if(angle>=9)return calibrate(mc);
         if(angle==-2){
             if(tick==0)frames[4][0]=sample(mc,0,4,0);
             else delayed[tick-1]=sample(mc,0,4,11+tick);
@@ -94,7 +101,55 @@ final class PoseRecorder {
             frames[angle][tick]=view?observer(mc,tick,angle):sample(mc,0,angle,tick);
             if(++tick==(moving || view?MotionCurves.TICKS:1)){tick=0;angle++;}
         }
-        return angle==9;
+        return angle==9 && (!moving || view);
+    }
+
+    // Measure whether an independently created renderer starts at frame zero
+    // or jumps to the current entity age. An idle loop alone cannot tell us.
+    private boolean calibrate(Minecraft mc) throws IOException {
+        if(angle==9){
+            current=null;
+            int age=PROBES[tick];
+            short[] fresh=sample(mc,0,4,age);
+            ageError+=difference(fresh,frames[4][age]);
+            relativeError+=difference(fresh,frames[4][0]);
+            if(++tick<PROBES.length)return false;
+            ageDriven=ageError<relativeError;
+            if(ageDriven)return true;
+            angle=10;tick=0;
+            sparse=new short[13][][];
+        }else{
+            if(tick==0){
+                current=null;
+                sparse[gap]=new short[(MotionCurves.TICKS-1)/gap][];
+            }
+            // Record infrequent updates without sharing state across cadences.
+            short[] actual=sample(mc,0,4,tick*gap);
+            if(tick>0)sparse[gap][tick-1]=actual;
+            if(++tick>sparse[gap].length){
+                tick=0;
+                if(++gap==sparse.length)return true;
+            }
+        }
+        return false;
+    }
+    private byte[][] matchPhases(){
+        if(sparse==null)return null;
+        byte[][] map=new byte[13][];
+        for(int interval=2;interval<map.length;interval++){
+            var sequence=sparse[interval];
+            map[interval]=new byte[sequence.length];
+            for(int i=0;i<sequence.length;i++){
+                int expected=(i+1)*interval,closest=expected;
+                long error=difference(sequence[i],frames[4][expected]);
+                for(int j=0;j<MotionCurves.TICKS && error!=0;j++){
+                    long d=difference(sequence[i],frames[4][j]);
+                    if(d<error){closest=j;error=d;}
+                }
+                map[interval][i]=(byte)closest;
+            }
+        }
+        return map;
     }
     private static long difference(short[] a,short[] b) {
         long total=0;
@@ -135,6 +190,6 @@ final class PoseRecorder {
             }
             if(travel>0 && diff*50<travel){period=length;break;}
         }
-        return MotionCurves.encode(frames,rotates,start,period);
+        return MotionCurves.encode(frames,rotates,start,period,false,ageDriven,matchPhases());
     }
 }
