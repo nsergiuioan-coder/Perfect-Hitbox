@@ -15,7 +15,13 @@ public final class Preload {
     private static final boolean ENABLED = Boolean.parseBoolean(System.getProperty("perfecthitbox.preload","true"));
     private static final LongAdder MODEL = new LongAdder(), GEO = new LongAdder(), ERRORS = new LongAdder();
     private static long models, geos, prepared, mixed, fallback, materialized, queries, reloads, custom, translucent;
-    private static long reusedQueries, reusedBuffers;
+    private static long reusedQueries, reusedBuffers, skippedMatrices, fullySkipped, uncovered;
+    private static boolean filter = filterEnabled();
+    private static boolean filterEnabled() {
+        return Boolean.parseBoolean(System.getProperty("perfecthitbox.filter","true"));
+    }
+    // Sample once per render frame. Existing snapshots always keep their own bounds.
+    static void startFrame() { filter=filterEnabled(); }
     private static final List<Adapter> ADAPTERS = new CopyOnWriteArrayList<>();
 
     /** Return null unless the entire visible body is covered by this adapter. */
@@ -64,7 +70,9 @@ public final class Preload {
             Map.entry("prepared",prepared), Map.entry("mixed",mixed), Map.entry("fallback",fallback),
             Map.entry("materialized",materialized), Map.entry("queries",queries), Map.entry("reloads",reloads),
             Map.entry("custom",custom), Map.entry("translucent",translucent),
-            Map.entry("reusedQueries",reusedQueries), Map.entry("reusedBuffers",reusedBuffers));
+            Map.entry("reusedQueries",reusedQueries), Map.entry("reusedBuffers",reusedBuffers),
+            Map.entry("skippedMatrices",skippedMatrices), Map.entry("fullySkipped",fullySkipped),
+            Map.entry("uncovered",uncovered));
     }
     static void translucent() { translucent++; }
     static void reload() {
@@ -105,6 +113,7 @@ public final class Preload {
     public static final class Shape {
         private final Surface mesh;
         private final boolean geo;
+        private final float rx, ry, rz;
         private final Vector3f lo = new Vector3f(Float.POSITIVE_INFINITY);
         private final Vector3f hi = new Vector3f(Float.NEGATIVE_INFINITY);
         Shape(float[] xyz, boolean geo) {
@@ -117,6 +126,9 @@ public final class Preload {
                 stream.accept(p.x,p.y,p.z);
             }
             mesh = stream.finish();
+            rx=Math.max(Math.abs(lo.x),Math.abs(hi.x));
+            ry=Math.max(Math.abs(lo.y),Math.abs(hi.y));
+            rz=Math.max(Math.abs(lo.z),Math.abs(hi.z));
         }
     }
 
@@ -180,12 +192,77 @@ public final class Preload {
         private Optional<Hit> lastResult;
         private final Matrix4f inverse;
         private final Prepared adapterPose;
+        private int side, omittedFaces;
+        private double limit, extent=Double.NEGATIVE_INFINITY;
         Frame(Matrix4f inverse) { this.inverse=inverse; adapterPose=null; }
         Frame(Prepared pose) { this.inverse=null; adapterPose=pose; custom++; }
+
+        // Signed distance to the nearest end of the segment along each axis.
+        // The entity origin only chooses a cheap test, never a bound on the model.
+        private static double gap(double start,double delta) {
+            double end=start+delta;
+            return start>0 ? Math.max(0,Math.min(start,end)) : Math.min(0,Math.max(start,end));
+        }
+        void aim(Vec origin,Ray ray) {
+            if (!filter || (inverse.properties() & Matrix4f.PROPERTY_TRANSLATION)==0) return;
+            Vec p=ray.origin(), d=ray.unitDirection();
+            double x=gap(p.x()-origin.x(),d.x()*ray.reach());
+            double y=gap(p.y()-origin.y(),d.y()*ray.reach());
+            double z=gap(p.z()-origin.z(),d.z()*ray.reach());
+            int axis=Math.abs(x)>=Math.abs(y) ? 1 : 2;
+            double best=axis==1 ? x : y;
+            if (Math.abs(z)>Math.abs(best)) { axis=3; best=z; }
+            if (Math.abs(best)>.01) {
+                side=best<0 ? -axis : axis;
+                limit=Math.abs(best);
+            }
+        }
+        private boolean outside(Shape s, Matrix4f m) {
+            double a,b,c,t,offset;
+            switch (Math.abs(side)) {
+                case 1 -> { a=m.m00(); b=m.m10(); c=m.m20(); t=m.m30(); offset=inverse.m30(); }
+                case 2 -> { a=m.m01(); b=m.m11(); c=m.m21(); t=m.m31(); offset=inverse.m31(); }
+                default -> { a=m.m02(); b=m.m12(); c=m.m22(); t=m.m32(); offset=inverse.m32(); }
+            }
+            // Support of a symmetric box containing the baked vertices. Inflate
+            // before cancellation to cover both float transforms, even at scale.
+            double r=Math.abs(a)*s.rx+Math.abs(b)*s.ry+Math.abs(c)*s.rz;
+            double magnitude=r+Math.abs(t)+Math.abs(offset);
+            double bound=(side<0 ? -(t+offset) : t+offset)+r+.001+1e-5*magnitude;
+            if (!(magnitude<Float.MAX_VALUE/2 && bound<limit)) return false;
+            extent=Math.max(extent,bound);
+            return true;
+        }
+        boolean trimmed() { return omittedFaces!=0; }
+        boolean covers(Vec origin,Ray ray) {
+            if (!trimmed()) return true;
+            Vec p=ray.origin(), d=ray.unitDirection();
+            double start,dir;
+            switch (Math.abs(side)) {
+                case 1 -> { start=p.x()-origin.x(); dir=d.x(); }
+                case 2 -> { start=p.y()-origin.y(); dir=d.y(); }
+                default -> { start=p.z()-origin.z(); dir=d.z(); }
+            }
+            double end=start+dir*ray.reach();
+            if ((side<0 ? -Math.max(start,end) : Math.min(start,end))>extent) return true;
+            uncovered++;
+            return false;
+        }
+        Hit restore(Hit hit) {
+            return hit==null || !trimmed() ? hit : new Hit(omittedFaces+hit.face(),hit.distance());
+        }
         void add(Shape shape, Matrix4f pose, int pass) {
             if (closed) throw new IllegalStateException("Retired frame");
             lastResult=null;
             if (shape.geo) geos++; else models++;
+            hasFaces |= shape.mesh.faceCount()>0;
+            // Only a contiguous prefix of pass zero can be removed without
+            // changing later pass order, including a switch to raw vertices.
+            if (size==0 && side!=0 && pass==0 && shape.mesh.faceCount()>0 && outside(shape,pose)) {
+                omittedFaces+=shape.mesh.faceCount();
+                skippedMatrices++;
+                return;
+            }
             if (draws==null) {
                 draws=buffers.pollFirst();
                 if (draws==null) draws=new Draw[16];
@@ -199,9 +276,8 @@ public final class Preload {
             draw.shape=shape;
             draw.pass=pass;
             size++;
-            hasFaces |= shape.mesh.faceCount()>0;
         }
-        long bytes() { return 256L + 160L*size; }
+        long bytes() { return 280L + 160L*size; }
         boolean empty() { return adapterPose==null && !hasFaces; }
         @Override public void close() {
             if (closed) return;
@@ -242,6 +318,7 @@ public final class Preload {
                 reusedQueries++;
                 return lastResult;
             }
+            if (!covers(origin,world)) throw new IllegalStateException("Ray outside retained pose");
             Optional<Hit> result=trace(origin,world,wall);
             lastOrigin=origin;
             lastRay=world;
@@ -255,6 +332,10 @@ public final class Preload {
                     hit.face()>=0 && hit.distance()>=0 && hit.distance()<=world.reach()
                         && hit.distance()<Direct.exclusiveWallLimit(wall));
             }
+            if (size==0) {
+                if (trimmed() && lastResult==null) fullySkipped++;
+                return Optional.empty();
+            }
             Vec o=world.origin();
             // Assembler concatenates passes in buffer-request order. Stable
             // sorting preserves emission order inside each pass on ties.
@@ -265,7 +346,7 @@ public final class Preload {
             var ray=new Ray(new Vec(o.x()-origin.x(),o.y()-origin.y(),o.z()-origin.z()),
                     world.unitDirection(),world.reach());
             Hit best=null;
-            int base=0;
+            int base=omittedFaces;
             var a=new Vector3f(); var b=new Vector3f();
             var lo=new Vector3f(); var hi=new Vector3f();
             for (int i=0;i<size;i++) {

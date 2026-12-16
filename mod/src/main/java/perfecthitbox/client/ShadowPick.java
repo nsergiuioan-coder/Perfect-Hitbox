@@ -160,7 +160,12 @@ public final class ShadowPick {
         return new Placement(key(id, Capture.frame()), e, origin, e.position(), e.getBbWidth(), e.getBbHeight(), scale(e));
     }
 
-    static void publish(Placement placement, Capture.Sample sample, Preload.Frame prepared) {
+    static void aim(Placement placement, Preload.Frame prepared) {
+        if (request!=null && request.frame==placement.key.frame())
+            prepared.aim(placement.origin,request.ray);
+    }
+
+    static void publish(Placement placement, Capture.Sample sample, Preload.Frame prepared, boolean raw) {
         UUID id = sample.id();
         if (!matches(placement.key,id,Capture.frame()) || placement.entity.isRemoved()) return;
         if (!current.containsKey(id) && current.size() >= LIMIT) {
@@ -172,7 +177,7 @@ public final class ShadowPick {
         SurfaceIndex.Target target = null;
         if (sample.invalid()) status = Status.INVALID;
         else if (sample.ambiguous()) status = Status.AMBIGUOUS;
-        else if (prepared!=null) {
+        else if (prepared!=null && !raw) {
             if (prepared.empty()) status=Status.EMPTY;
             else status=store.reserve(placement.key,prepared.bytes()) ? Status.READY : Status.BUDGET;
         }
@@ -182,6 +187,12 @@ public final class ShadowPick {
             status = store.current(placement.key).isPresent() ? Status.READY : Status.BUDGET;
             if (status == Status.READY)
                 target = new SurfaceIndex.Target(placement.origin, sample.surface().get());
+        }
+        if (raw && prepared!=null) {
+            // The target already owns all retained vertices. Only its prefix
+            // length and separation bound can still be needed for prediction.
+            prepared.close();
+            if (!prepared.trimmed()) prepared=null;
         }
         current.put(id, new Pose(placement, status, sample.startedNs(), sample.finishedNs(), target, status==Status.READY ? prepared : null));
         updateNs += System.nanoTime() - start;
@@ -216,9 +227,14 @@ public final class ShadowPick {
         if (pose.status == Status.READY) {
             if (!store.contains(p.key)) return missing(Status.MISSING);
             try {
-                hit = (pose.prepared!=null
-                    ? pose.prepared.first(p.origin,request.ray,request.wallDistance)
-                    : pose.target.first(request.ray,request.wallDistance)).orElse(null);
+                if (pose.prepared!=null && request.frame!=frame && !pose.prepared.covers(p.origin,request.ray))
+                    return missing(Status.MISSING);
+                if (pose.target==null) {
+                    hit=pose.prepared.first(p.origin,request.ray,request.wallDistance).orElse(null);
+                } else {
+                    hit=pose.target.first(request.ray,request.wallDistance).orElse(null);
+                    if (pose.prepared!=null) hit=pose.prepared.restore(hit);
+                }
             } catch (RuntimeException | LinkageError failure) {
                 return missing(Status.INVALID);
             }

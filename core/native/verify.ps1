@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root = Resolve-Path "$PSScriptRoot/../.."
-$jar = "$root/mod/build/libs/perfecthitbox-0.3.1.jar"
+$jar = "$root/mod/build/libs/perfecthitbox-0.3.2.jar"
 $checks = "$root/core/build/native-check"
 New-Item -ItemType Directory -Force -Path $checks | Out-Null
 Get-FileHash $jar | Format-List

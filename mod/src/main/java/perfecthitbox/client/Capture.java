@@ -51,7 +51,10 @@ public final class Capture implements MultiBufferSource {
     private int vertices;
     private boolean invalid, ambiguous;
 
-    @SubscribeEvent public static void onFrame(RenderFrameEvent.Pre event) { ShadowPick.start(++currentFrame); }
+    @SubscribeEvent public static void onFrame(RenderFrameEvent.Pre event) {
+        Preload.startFrame();
+        ShadowPick.start(++currentFrame);
+    }
     @SubscribeEvent public static void onEnd(RenderFrameEvent.Post event) { ShadowPick.finish(); }
     public static long frame() { return currentFrame; }
     static void forget(UUID id) { sizes.remove(id); }
@@ -148,7 +151,10 @@ public final class Capture implements MultiBufferSource {
             return true;
         }
         if ((vertices += count)>1048576) { invalid=true; return false; }
-        if (prepared==null) prepared=new Preload.Frame(inverse);
+        if (prepared==null) {
+            prepared=new Preload.Frame(inverse);
+            if (placement!=null && passes==null && observer==null) ShadowPick.aim(placement,prepared);
+        }
         prepared.add(shape,pose,pass);
         return true;
     }
@@ -230,7 +236,7 @@ public final class Capture implements MultiBufferSource {
             Preload.report(prepared!=null,raw,output);
             Sample sample = new Sample(id, frame, partial, surface, vertices, passes==null ? List.of() : List.copyOf(passes),
                 ambiguous, invalid, startedNs, System.nanoTime());
-            if (placement != null) ShadowPick.publish(placement, sample, fast ? prepared : null);
+            if (placement != null) ShadowPick.publish(placement, sample, prepared, raw);
             if (output) observer.accept(sample);
         } catch (RuntimeException error) {
             LogUtils.getLogger().warn("Discarding failed geometry observation", error);

@@ -1,8 +1,16 @@
-# Perfect Hitbox 0.3.1 · Geometria preparata al caricamento
+# Perfect Hitbox 0.3.2 · Geometria preparata al caricamento
 
 Versione diagnostica per Minecraft 1.21.1 e NeoForge 21.1.268. Installare una sola versione del mod per profilo. Il sistema lascia inalterati la selezione effettiva, la portata, i pacchetti, il danno e le collisioni.
 
-Il JAR con DLL verificato sul banco ha SHA-256 `805960ed14479c8205659cd823768209d7fc38fe3fa5824bef340101840b220c`.
+Il JAR con DLL verificato sul banco ha SHA-256 `e438b0b7062526c6a4af2c8cc84cefcbc01fbfc3f34d5c5d312719cca838b8e5`.
+
+## Filtro prima della copia delle matrici
+
+Per una posa generica con un raggio già disponibile e una base di sola traslazione, si sceglie l’asse sul quale l’intero segmento di mira è più distante dall’origine del modello. Ogni pezzo iniziale del primo passaggio viene proiettato su quell’asse usando i limiti precalcolati e la matrice corrente. Un margine copre gli arrotondamenti delle trasformazioni. Se tutto il pezzo rimane dal lato opposto, si conserva il limite raggiunto senza copiare la matrice. La scatola di Minecraft non limita la geometria.
+
+Al primo pezzo incerto o fuori ordine ricomincia l’acquisizione normale, anche per i pezzi successivi. La numerazione delle facce tiene conto delle facce omesse all’inizio. Se arrivano vertici grezzi, viene ricostruita solo la parte conservata. Se la mira successiva attraversa il limite delle parti omesse, la previsione sulla posa vecchia restituisce `MISSING`. Il nuovo fotogramma usa sempre la sua posa e il suo raggio.
+
+Gli osservatori che richiedono l’intera superficie, le pose personalizzate e i passaggi traslucidi provvisori non usano il filtro. Per disattivare solo questo filtro avviare con `-Dperfecthitbox.filter=false`. La proprietà viene letta una volta all’inizio di ogni fotogramma. Nel laboratorio questo permette di alternare il filtro sullo stesso client.
 
 ## Riuso tra fotogrammi
 
@@ -18,7 +26,7 @@ La forma resta associata all’oggetto che l’ha generata. Il sistema non conse
 
 Durante il disegno il sistema conserva le matrici delle sole parti visibili dei passaggi corporei ammessi. In GeckoLib la matrice comprende la rotazione del singolo cubo. Prima di usare un renderer GeckoLib controlla una volta per classe che il metodo di emissione dei quadrilateri sia quello standard. Il flusso grafico viene inoltrato normalmente, contando i vertici e verificando che le coordinate siano finite. Per una posa interamente preparata si controllano prima i limiti trasformati. Solo per i cubi candidati si trasformano i vertici e si esegue il test sui triangoli. La portata include l’estremo e la parete lo esclude.
 
-Se compaiono vertici privi di forma preparata, il sistema ricostruisce le parti precedenti nei rispettivi flussi e prosegue con l’acquisizione completa della 0.2.0. Se i vertici grezzi arrivano per primi, tutta la chiamata segue questo percorso. I passaggi mantengono l’ordine di richiesta dei buffer, anche se il renderer scrive prima nel secondo buffer. Passaggi ambigui e conteggi incoerenti producono rispettivamente `AMBIGUOUS` e `INVALID`.
+Se compaiono vertici privi di forma preparata, il sistema ricostruisce le parti precedenti conservate nei rispettivi flussi e prosegue con l’acquisizione completa della 0.2.0. Se i vertici grezzi arrivano per primi, tutta la chiamata segue questo percorso. I passaggi mantengono l’ordine di richiesta dei buffer, anche se il renderer scrive prima nel secondo buffer. Passaggi ambigui e conteggi incoerenti producono rispettivamente `AMBIGUOUS` e `INVALID`.
 
 Il passaggio `entity_translucent` viene considerato corpo soltanto quando è richiesto direttamente dal renderer principale, è l’unico passaggio non escluso, usa quadrilateri nel formato `NEW_ENTITY` e tutti i suoi vertici provengono da cubi preparati. Gli altri casi restano ambigui. È un’ipotesi geometrica. Il passaggio potrebbe rappresentare un effetto visivo senza consistenza fisica. Le maschere alfa, le deformazioni via shader o le modifiche di terzi che spostano i vertici senza cambiarne il numero possono sfuggire ai controlli. Per confrontare con il flusso di vertici effettivamente inoltrato usare `-Dperfecthitbox.preload=false`.
 
@@ -32,7 +40,7 @@ Se la preparazione riesce, il dispatcher esegue il renderer una sola volta con i
 
 ## Diagnostica e riproduzione
 
-`-Dperfecthitbox.preload=false` all’avvio disattiva la preparazione automatica e gli adattatori. `-Dperfecthitbox.rust=false` controlla separatamente la DLL inclusa. Per compilare con DLL seguire i requisiti della [versione precedente](rust-build.md). Il prodotto ora è `mod/build/libs/perfecthitbox-0.3.1.jar`.
+`-Dperfecthitbox.preload=false` all’avvio disattiva la preparazione automatica e gli adattatori. `-Dperfecthitbox.rust=false` controlla separatamente la DLL inclusa. Per compilare con DLL seguire i requisiti della [versione precedente](rust-build.md). Il prodotto ora è `mod/build/libs/perfecthitbox-0.3.2.jar`.
 
 ```powershell
 .\gradlew.bat -PwithRust build
@@ -58,6 +66,9 @@ Il metodo `perfecthitbox.client.Preload.stats()` fornisce contatori cumulativi. 
 | `queries` | Ricerche eseguite sulle pose preparate, incluse quelle senza intersezione |
 | `reusedQueries` | Ricerche identiche evitate sulla stessa posa |
 | `reusedBuffers` | Buffer di matrici recuperati dalla riserva |
+| `skippedMatrices` | Matrici che il filtro ha evitato di copiare |
+| `fullySkipped` | Pose preparate interrogate senza alcuna matrice residua |
+| `uncovered` | Raggi per i quali il limite conservato non garantisce il risultato |
 | `bakeErrors`, `reloads` | Errori di preparazione o adattamento e ricaricamenti del dispatcher |
 
 I contatori misurano il percorso usato e vanno letti insieme agli stati di validità della singola posa. I rapporti storici delle versioni 0.1.0 e 0.2.0 si riferiscono ai rispettivi JAR.
