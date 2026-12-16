@@ -1,13 +1,39 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import bench
+import bench_summary
 
 
 class BenchmarkTest(unittest.TestCase):
+    def test_crossing_ends_at_five_pairs(self):
+        losses = [1, 3, 5, 6, 8]
+        args = SimpleNamespace(seed=424242, warmup=15, seconds=60, scenes="boss", pairs=5)
+        def fake_pair(folder, scene, number, args, config):
+            return dict(fps_loss_pct=losses[(number-1)%5], p99_increase_pct=0, A={}, B={"ready_end":1})
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(bench, "OUT", Path(tmp)),
+              patch.object(bench, "manifest", return_value={}),
+              patch.object(bench, "measure_pair", side_effect=fake_pair) as run):
+            bench.suite(args)
+            self.assertEqual(run.call_count, 5)
+            summary = json.loads((Path(tmp)/"full/boss/summary.json").read_bytes())
+            self.assertTrue(summary["complete"])
+            self.assertEqual(summary["required"], 5)
+            self.assertEqual(summary["fps_loss_pct"], losses)
+
+    def test_verify_runner_provenance(self):
+        archived = "1b06afb5a23d3da836f6a320fe41ad5a6d96d2f8e7aa89a6fecb0a4c4fec4363"
+        bench_summary.verify_runner(archived)
+        bench_summary.verify_runner(bench.digest(Path(bench.__file__)))
+        with self.assertRaises(ValueError):
+            bench_summary.verify_runner("0"*64)
+        with patch.object(bench_summary, "ARCHIVE", Path(__file__)), self.assertRaises(ValueError):
+            bench_summary.verify_runner(archived)
+
     def test_crossing_requires_near_median_and_both_sides(self):
         self.assertTrue(bench.crossing([1, 3, 5, 6, 8]))
         self.assertFalse(bench.crossing([0, 0, 1, 1, 6]))

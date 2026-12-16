@@ -55,7 +55,12 @@ Per ripetere da zero dopo la compilazione del JAR e la generazione delle registr
 python lab/bench.py --replay --seed 424242
 python lab/bench.py --hidden --scenes boss --pairs 5 --warmup 15 --seconds 60
 python lab/bench.py --hidden --scenes 32,100,300 --pairs 1 --warmup 15 --seconds 60
+python lab/bench_summary.py
 ```
+
+`--pairs` fissa il numero di coppie valide per scena. Anche quando i risultati cadono su entrambi i lati della soglia del 5%, il banco si arresta al numero richiesto. Per ripetere le misure usare una directory di lavoro nuova, così i dati storici restano separati.
+
+Le tracce originali provengono dal commit `a4816f0`. La versione di allora permetteva di estendere automaticamente una serie incerta. In questa prova la condizione non si è mai verificata. Il riepilogo verifica l'hash del programma di acquisizione registrato nei manifest confrontandolo con la copia storica `lab/archive/a4816f0/bench.py.txt` oppure con il programma attuale per una nuova esecuzione.
 
 Per l'esecuzione originale, la scena con 32 animali era già partita prima dell'abbreviazione. Il controller si è fermato dopo la prima coppia valida. Il riepilogo grezzo conserva la dicitura di serie incompleta rispetto all'obiettivo iniziale di cinque. `python lab/bench_summary.py` verifica le tracce e produce `build/evidence/bench/summary.json` per il protocollo rivisto. I dati originali sono in `full/boss`, `full/32`, `pilot-1-15-60/100` e `pilot-1-15-60/300`. I test da quattro secondi sono esclusi. Le directory di prova conservano frame, tick, impostazioni, log, immagini del riscaldamento, manifest e hash. I prelievi su thread di rendering usano i contatori JVM. Il tempo CPU del processo include anche il server integrato.
 

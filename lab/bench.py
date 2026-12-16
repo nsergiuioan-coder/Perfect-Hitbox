@@ -238,17 +238,14 @@ def suite(args):
         folder = root/scene
         folder.mkdir(exist_ok=True)
         pairs = []
-        limit = args.pairs
-        while len(pairs)<limit:
-            pairs.append(measure_pair(folder,scene,len(pairs)+1,args,config))
+        for number in range(1, args.pairs+1):
+            pairs.append(measure_pair(folder,scene,number,args,config))
             losses = [p["fps_loss_pct"] for p in pairs]
             tails = [p["p99_increase_pct"] for p in pairs]
-            if standard and len(pairs)==5 and crossing(losses):
-                limit=10
-            summary = dict(scene=scene, complete=len(pairs)==limit, required=limit, fps_loss_pct=losses,
+            summary = dict(scene=scene, complete=number==args.pairs, required=args.pairs, fps_loss_pct=losses,
                            median_loss_pct=np.median(losses), p99_increase_pct=tails,
                            median_p99_increase_pct=np.median(tails),
-                           ambiguous=len(pairs)>=10 and bool(crossing(losses)),
+                           ambiguous=bool(crossing(losses)),
                            full_coverage=all(p["B"]["ready_end"]==1 for p in pairs))
             for leg in "AB":
                 summary[leg] = {k:np.median([p[leg][k] for p in pairs]) for k in pairs[0][leg]}
@@ -265,7 +262,7 @@ if __name__ == "__main__":
     parser.add_argument("--scenes", default="boss,32,100")
     parser.add_argument("--warmup", type=int, default=15)
     parser.add_argument("--seconds", type=int, default=60)
-    parser.add_argument("--pairs", type=int, default=5)
+    parser.add_argument("--pairs", type=int, default=5, help="Fixed number of valid pairs per scene")
     args = parser.parse_args()
     if args.replay:
         replay(args.seed)

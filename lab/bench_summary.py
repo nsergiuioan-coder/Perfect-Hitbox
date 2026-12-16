@@ -2,7 +2,16 @@
 import json
 from statistics import median
 
-from bench import OUT, dump, load_trace, pair_files, validate_pair
+from bench import LAB, OUT, digest, dump, load_trace, pair_files, validate_pair
+
+ARCHIVE = LAB / "archive/a4816f0/bench.py.txt"
+ORIGINAL_SHA256 = "1b06afb5a23d3da836f6a320fe41ad5a6d96d2f8e7aa89a6fecb0a4c4fec4363"
+
+
+def verify_runner(expected):
+    source = ARCHIVE if expected == ORIGINAL_SHA256 else LAB / "bench.py"
+    if not source.is_file() or digest(source) != expected:
+        raise ValueError(f"Acquisition runner mismatch: {source}")
 
 
 def read(path):
@@ -14,6 +23,7 @@ def summarize(root=OUT):
     if (manifest != read(root / "pilot-1-15-60/manifest.json") or manifest["seconds"] != 60
             or manifest["warmup"] != 15 or manifest["seed"] != 424242):
         raise ValueError("Mixed versions or settings")
+    verify_runner(manifest["sources"]["bench.py"])
     results = {}
     # The original run was shortened immediately after pair 1 of scene 32.
     # A fresh execution of the revised commands puts all animals in one directory.
