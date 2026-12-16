@@ -17,6 +17,16 @@ class DirectTest {
         assertTrue(Direct.first(ray, mesh, 2.0).isEmpty());
     }
 
+    @Test void obliqueWallTieRoundsDown() {
+        Ray diagonal = new Ray(ray.origin(), new Vec(.6,0,.8), 5);
+        Surface triangle = new Surface(new double[]{2.75,-.75,4, 3.75,-.75,4, 2.75,2.25,4},
+                                       new int[]{0,1,2});
+        assertTrue(Direct.first(diagonal, triangle, 5).isEmpty());
+        assertEquals(5, Direct.first(diagonal, triangle, 5.000001).orElseThrow().distance(), 1e-14);
+        assertEquals(5, Direct.first(diagonal, triangle, Double.POSITIVE_INFINITY)
+                .orElseThrow().distance(), 1e-14);
+    }
+
     @Test void backFace() {
         Ray reverse = new Ray(new Vec(0,0,6), new Vec(0,0,-1), 2);
         assertEquals(new Hit(0,2), Direct.first(reverse, mesh, Double.POSITIVE_INFINITY).orElseThrow());

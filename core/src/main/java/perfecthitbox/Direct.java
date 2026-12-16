@@ -7,7 +7,7 @@ public final class Direct {
 
     /** Includes the reach endpoint, excludes the wall, resolves equal hits by face order. */
     public static Optional<Hit> first(Ray ray, Surface mesh, double wallDistance) {
-        double best = wallDistance;
+        double best = exclusiveWallLimit(wallDistance);
         int closest = -1;
         for (int face = 0; face < mesh.faceCount(); face++) {
             double t = distance(ray, mesh, face);
@@ -17,6 +17,11 @@ public final class Direct {
             }
         }
         return closest < 0 ? Optional.empty() : Optional.of(new Hit(closest, best));
+    }
+
+    /** Treat hits within four ULPs of a finite wall as ties, allowing for rounding in both distances. */
+    static double exclusiveWallLimit(double wallDistance) {
+        return Double.isFinite(wallDistance) ? wallDistance - 4 * Math.ulp(wallDistance) : wallDistance;
     }
 
     /** Two-sided Möller–Trumbore. Returns the signed parameter or infinity on a miss. */
