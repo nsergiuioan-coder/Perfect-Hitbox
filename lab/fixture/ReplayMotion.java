@@ -1,6 +1,8 @@
 import java.io.*;
 import java.nio.file.*;
 import perfecthitbox.Direct;
+import perfecthitbox.Bvh;
+import perfecthitbox.SurfaceIndex;
 import perfecthitbox.Hit;
 import perfecthitbox.Ray;
 import perfecthitbox.Surface;
@@ -25,15 +27,27 @@ class ReplayMotion {
     }
 
     public static void main(String[] args) throws IOException {
+        boolean dual = Boolean.getBoolean("dual");
+        Bvh bvh = null;
         try (var in = new DataInputStream(new BufferedInputStream(System.in));
              var out = new DataOutputStream(new BufferedOutputStream(System.out))) {
             for (String file : args) {
                 Surface surface = mesh(Path.of(file));
+                var target = new SurfaceIndex.Target(new Vec(0,0,0), surface);
+                if (dual) {
+                    if (bvh == null) bvh = Bvh.build(surface);
+                    else bvh.refit(surface);
+                }
                 int rays = in.readInt();
                 for (int i = 0; i < rays; i++) {
                     var ray = new Ray(vector(in), vector(in), in.readDouble());
-                    var hit = Direct.first(ray, surface, in.readDouble());
+                    double wall = in.readDouble();
+                    var hit = dual ? target.first(ray, wall) : Direct.first(ray, surface, wall);
                     out.writeDouble(hit.map(Hit::distance).orElse(Double.POSITIVE_INFINITY));
+                    if (dual) {
+                        var other = bvh.first(ray, wall);
+                        out.writeDouble(other.map(Hit::distance).orElse(Double.POSITIVE_INFINITY));
+                    }
                 }
             }
         }

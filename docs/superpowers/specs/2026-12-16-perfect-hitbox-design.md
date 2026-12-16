@@ -19,7 +19,7 @@ L’obiettivo finale resta l’installazione automatica su entità vanilla e mod
 | Due sessioni per configurazione, singolo boss | 899,78 FPS con riquadro centrale, 672,58 con il sistema completo | Costo storico del 25,25%, circa 0,375 ms per fotogramma |
 | Scena con 32 animali | Controlli separati per loader | Confrontare solo prove abbinate nello stesso ambiente |
 
-Dati locali nei [risultati CSV](../../../Benchmark%20results.csv) e nell’[archivio delle prove](../../../Benchmark%20evidence.zip). Il 100% riguarda il campione indicato. Un raggio selezionabile sul client non garantisce che il server accetti il danno. Il limite effettivo di 64 blocchi vale soltanto per la prova estesa.
+Dati locali nei [risultati CSV](../../../../Benchmark%20results.csv) e nell’[archivio delle prove](../../../../Benchmark%20evidence.zip). Il 100% riguarda il campione indicato. Un raggio selezionabile sul client non garantisce che il server accetti il danno. Il limite effettivo di 64 blocchi vale soltanto per la prova estesa.
 
 ## Alternative e scelta proposta
 

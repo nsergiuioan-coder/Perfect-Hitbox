@@ -65,12 +65,23 @@ def vec(item):
     return np.array([item[k] for k in "xyz"])
 
 
+def fixture_origin(stem, index, measured):
+    # Independent world coordinates commanded by MotionScene.prepare, including
+    # the stationary second entity. Allow only camera transform roundoff.
+    x = 12 if index else (-14 if stem == "teleport-after" else 0)
+    expected = np.array([x, 83, 0], dtype=float)
+    if not np.allclose(measured, expected, rtol=0, atol=1e-5):
+        raise ValueError(f"{stem}-{index}: measured {measured}, expected {expected}")
+    return expected
+
+
 def load(stem, index):
     label = f"{stem}-{index}"
     frame = json.loads((OUTPUT / f"{stem}.json").read_bytes())
     meta = compare(OUTPUT, label)
     candidate, = [c for c in frame["candidates"] if c["entity"] == meta["uuid"]]
     end = candidate["atEnd"]
+    fixture_origin(stem, index, vec(end["origin"]))
     if (frame["overflow"] or end["status"] != "READY" or meta["ambiguous"] or meta["invalid"]
             or end["key"]["entity"] != meta["uuid"] or end["key"]["frame"] != frame["frame"]
             or meta["frame"] != frame["frame"]):
@@ -147,22 +158,24 @@ def replay(cases):
                 primary = meta
             elif meta["uuid"] == primary["uuid"] or meta["scale"] == primary["scale"]:
                 raise ValueError(f"{case}: missing two distinct identities at different scales")
-            origin = vec(end["origin"])
+            origin = fixture_origin(after, index, vec(end["origin"]))
             rays = grid(frame, origin)
             name, prev = f"{after}-{index}", f"{before}-{index}"
-            queries[name] = (rays, origin)
+            # Replay production queries with measured coordinates. Only the
+            # independent reference should use the commanded origin.
+            queries[name] = (rays, vec(end["origin"]))
             if prediction["status"] == "READY":
                 if prediction["finishedNs"] > frame["requestedNs"]:
                     raise ValueError(f"{case}: late prediction")
                 queries[prev] = (rays, vec(prediction["origin"]))
-            recordings.append((name, prev, frame, meta, old, row))
+            recordings.append((name, prev, frame, meta, old, row, origin))
 
     distances = direct(queries)
     results = {}
-    for name, prev, frame, meta, old, row in recordings:
-        rays, origin = queries[name]
+    for name, prev, frame, meta, old, row, origin in recordings:
+        rays, measured_origin = queries[name]
         truth = reference(meta, origin, rays)
-        data = {"rays": rays, "reference": truth}
+        data = {"rays": rays, "reference": truth, "origin": origin, "measured_origin": measured_origin}
         end = row["atEnd"]
         summary = dict(requested=frame["frame"], entity=meta["uuid"], available=end["key"]["frame"],
                        max_coordinate_error=max(meta["max_coordinate_error"], old["max_coordinate_error"]),
@@ -190,7 +203,10 @@ if __name__ == "__main__":
     source.add_argument("--hidden", action="store_true")
     source.add_argument("--replay", action="store_true")
     parser.add_argument("--cases", default=",".join(CASES))
+    parser.add_argument("--acceptance", action="store_true", help="Keep T6 captures separate from T4/T5")
     args = parser.parse_args()
+    if args.acceptance:
+        OUTPUT = ROOT / "build/evidence/acceptance/motion"
     cases = args.cases.split(",")
     if set(cases) - set(CASES) or len(cases) != len(set(cases)):
         parser.error(f"Choose distinct cases from {CASES}")

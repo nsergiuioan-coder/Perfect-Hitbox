@@ -42,7 +42,7 @@
 
 ### T1 · Bloccare il riferimento storico — P0
 
-**Creare** `lab/reference.py`, `lab/test_reference.py`, `lab/inputs.json`, `.gitignore`. Dati di partenza: [archivio locale](../../../Benchmark%20evidence.zip) e [renderer di riferimento](../../../Tensura-Charybdis/src/main/java/local/midnight/client/MidnightRenderer.java).
+**Creare** `lab/reference.py`, `lab/test_reference.py`, `lab/inputs.json`, `.gitignore`. Dati di partenza: [archivio locale](../../../../Benchmark%20evidence.zip) e [renderer di riferimento](../../../../Tensura-Charybdis/src/main/java/local/midnight/client/MidnightRenderer.java).
 
 **Interfaccia.** `replay(mesh: Path, rays: bytes, reach: float) -> Metrics`. Campi di Metrics: tp, fp, fn, tn, p99_error, max_error. Unità in blocchi. Importare i file tramite percorsi locali configurabili. Non distribuire dipendenze di terzi.
 

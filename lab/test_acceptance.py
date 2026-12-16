@@ -1,0 +1,70 @@
+import unittest
+
+import numpy as np
+
+from acceptance import evaluate, projected_reference, view_grid
+from motion import fixture_origin
+from reference import _nearest_distances
+from server_probe import check_core
+
+
+def trial(**changes):
+    return dict(dict(scene="boss", frame=9, requested=9, owners=1,
+                     status="READY", reference=2., actual=2., reach=3., wall=np.inf), **changes)
+
+
+class AcceptanceTest(unittest.TestCase):
+    def test_fallback_is_not_success(self):
+        rows = [trial()] * 10000 + [trial(status="NATIVE")] * 100
+        report = evaluate(rows)["boss"]
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["unavailable"], 100)
+        self.assertEqual(report["tp"], 10000)
+
+    def test_missing_frame_fails(self):
+        record = trial()
+        del record["frame"]
+        self.assertFalse(evaluate([record])["boss"]["passed"])
+        for frame in (None, 8):
+            self.assertFalse(evaluate([trial(frame=frame)])["boss"]["passed"])
+
+    def test_invalid_reference(self):
+        for ref in (np.nan, -1.):
+            with self.assertRaises(ValueError):
+                evaluate([trial(), trial(reference=ref, actual=np.inf)])
+
+    def test_stale_pose_is_not_automatic_coverage(self):
+        self.assertEqual(evaluate([trial(frame=8)])["boss"]["coverage"], 0)
+
+    def test_empty_denominator(self):
+        self.assertFalse(evaluate([trial(reference=np.inf, actual=np.inf)])["boss"]["passed"])
+        with self.assertRaises(ValueError):
+            evaluate([])
+
+    def test_duplicate_owner(self):
+        self.assertFalse(evaluate([trial(owners=2)])["boss"]["passed"])
+
+    def test_no_client_dependency(self):
+        self.assertEqual(check_core(), {"java.base"})
+
+    def test_scene_separation(self):
+        rows = [trial(), trial(scene="roll", actual=2.02), trial(scene="limit", reach=1.99),
+                trial(scene="wall", wall=2.)]
+        report = evaluate(rows)
+        self.assertTrue(report["boss"]["passed"])
+        for scene in ("roll", "limit", "wall"):
+            self.assertFalse(report[scene]["passed"])
+
+    def test_projected_rays(self):
+        mesh = np.random.default_rng(42).uniform(-4, 4, (17, 3, 3))
+        for view in range(6):
+            rays, uv = view_grid(mesh, view)
+            truth = _nearest_distances(mesh-rays[0,:3], rays[:,3:6], rays[0,6])
+            self.assertGreater(np.isfinite(truth).sum(), 0)
+            np.testing.assert_allclose(projected_reference(mesh, rays, uv), truth, atol=1e-8)
+
+    def test_independent_motion_origin(self):
+        np.testing.assert_array_equal(fixture_origin("teleport-after", 0, [-14, 83, 0]), [-14, 83, 0])
+        for i in [0, 1]:
+            with self.assertRaises(ValueError):
+                fixture_origin("wing-before", i, [0.1, 83, 0])

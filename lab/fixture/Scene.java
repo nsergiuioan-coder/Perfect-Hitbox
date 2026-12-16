@@ -15,6 +15,9 @@ import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.entity.CowRenderer;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.model.CowModel;
+import net.minecraft.client.model.SkeletonModel;
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.world.entity.monster.Skeleton;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
@@ -123,6 +126,8 @@ public class Scene {
         meta.put("passes", sample.passes());
         meta.put("ambiguous", sample.ambiguous());
         meta.put("invalid", sample.invalid());
+        if (label.equals("cow") || label.equals("skeleton"))
+            meta.put("boxes", controlBoxes(entity));
         if (original != null) {
             meta.put("original", original.count);
             meta.put("forwarded", forwarded.count);
@@ -147,6 +152,35 @@ public class Scene {
         }
         Files.writeString(Path.of(label + ".json"), new Gson().toJson(meta));
         System.out.println("PHLAB " + label + " " + meta);
+    }
+
+    // Independent reference for default adult controls only. Evaluate fresh model
+    // parts at rest and export oriented boxes, never the product's vertices.
+    private List<Map<String, Object>> controlBoxes(Entity entity) {
+        var models = Minecraft.getInstance().getEntityModels();
+        var root = models.bakeLayer(entity instanceof Cow ? ModelLayers.COW : ModelLayers.SKELETON);
+        if (entity instanceof Cow cow) {
+            var model = new CowModel<Cow>(root);
+            model.prepareMobModel(cow, 0, 0, 0);
+            model.setupAnim(cow, 0, 0, 0, 0, 0);
+        } else {
+            var skeleton = (Skeleton) entity;
+            var model = new SkeletonModel<Skeleton>(root);
+            model.prepareMobModel(skeleton, 0, 0, 0);
+            model.setupAnim(skeleton, 0, 0, 0, 0, 0);
+        }
+        var stack = new PoseStack();
+        // LivingEntityRenderer at zero yaw, unit scale and no extra rotations.
+        stack.scale(1, -1, -1);
+        stack.translate(0, -1.501F, 0);
+        List<Map<String, Object>> boxes = new ArrayList<>();
+        root.visit(stack, (pose, part, index, cube) -> {
+            float expand = part.equals("/hat") ? 0.5F : 0;
+            boxes.add(Map.of("part", part, "transform", pose.pose().get(new float[16]),
+                "min", new float[]{cube.minX-expand, cube.minY-expand, cube.minZ-expand},
+                "max", new float[]{cube.maxX+expand, cube.maxY+expand, cube.maxZ+expand}));
+        });
+        return boxes;
     }
 
     private void probe(String label, Entity entity) throws IOException {
