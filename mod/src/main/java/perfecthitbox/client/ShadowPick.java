@@ -47,12 +47,13 @@ public final class ShadowPick {
     private static final int LIMIT = 512;
     private static final PoseStore store = new PoseStore();
     private static final Map<UUID, Before> before = new LinkedHashMap<>();
+    private static final List<UUID> pickIds = new ArrayList<>();
     private static final Map<UUID, Status> discarded = new HashMap<>();
     private static Map<UUID, Pose> current = new LinkedHashMap<>(), previous = new LinkedHashMap<>();
     private static long worldEpoch, resourceEpoch, pickWorkNs, updateNs;
     private static ClientLevel world;
     private static Entity rendering;
-    private static Vec camera;
+    private static double cameraX, cameraY, cameraZ;
     private static boolean active;
     private static int overflow;
     private static Request request;
@@ -64,10 +65,12 @@ public final class ShadowPick {
 
     private static void reset() {
         store.clear();
+        Preload.clearBuffers();
         Capture.resetSizes();
         current.clear();
         previous.clear();
         before.clear();
+        pickIds.clear();
         discarded.clear();
         latest = null;
         request = null;
@@ -123,12 +126,17 @@ public final class ShadowPick {
         var spare = previous;
         previous = current;
         current = spare;
+        // A public Reading carries only immutable values. The retired geometry
+        // is now two frames old, so neither the pick nor prediction can use it.
+        for (Pose pose:current.values()) if (pose.prepared!=null) pose.prepared.close();
         current.clear();
     }
 
     public static void enter(Entity entity, double x, double y, double z) {
         rendering = entity;
-        camera = new Vec(x, y, z);
+        cameraX=x;
+        cameraY=y;
+        cameraZ=z;
     }
 
     public static void leave() { rendering = null; }
@@ -137,19 +145,24 @@ public final class ShadowPick {
         return new PoseKey(worldEpoch, id, frame, resourceEpoch);
     }
 
+    private static boolean matches(PoseKey key, UUID id, long frame) {
+        return key.worldEpoch()==worldEpoch && key.resourceEpoch()==resourceEpoch &&
+            key.frame()==frame && key.entity().equals(id);
+    }
+
     static Placement placement(UUID id, Matrix4f matrix) {
         // Only LevelRenderer dispatches count, never GUI previews or nested entities.
         Entity e = rendering;
         if (!active || e == null || !id.equals(e.getUUID()) || e.level() != world) return null;
         // The stack is translated relative to the render camera, which can differ from
         // the eye. Retain the dispatcher's actual render offset without calling it twice.
-        Vec origin = new Vec(camera.x()+matrix.m30(), camera.y()+matrix.m31(), camera.z()+matrix.m32());
+        Vec origin = new Vec(cameraX+matrix.m30(), cameraY+matrix.m31(), cameraZ+matrix.m32());
         return new Placement(key(id, Capture.frame()), e, origin, e.position(), e.getBbWidth(), e.getBbHeight(), scale(e));
     }
 
     static void publish(Placement placement, Capture.Sample sample, Preload.Frame prepared) {
         UUID id = sample.id();
-        if (!placement.key.equals(key(id, Capture.frame())) || placement.entity.isRemoved()) return;
+        if (!matches(placement.key,id,Capture.frame()) || placement.entity.isRemoved()) return;
         if (!current.containsKey(id) && current.size() >= LIMIT) {
             overflow++;
             return;
@@ -189,14 +202,14 @@ public final class ShadowPick {
         }
     }
 
-    private static Reading missing(Status reason) {
-        return new Reading(reason, null, null, 0, 0, null);
-    }
+    private static final Reading[] MISSING = Arrays.stream(Status.values())
+        .map(s -> new Reading(s,null,null,0,0,null)).toArray(Reading[]::new);
+    private static Reading missing(Status reason) { return MISSING[reason.ordinal()]; }
 
     private static Reading read(UUID id, Pose pose, long frame) {
         if (pose == null) return missing(discarded.getOrDefault(id, Status.MISSING));
         Placement p = pose.placement;
-        if (!p.key.equals(key(id, frame))) return missing(Status.MISSING);
+        if (!matches(p.key,id,frame)) return missing(Status.MISSING);
         Status state = p.state();
         if (state != Status.READY) return missing(state);
         Hit hit = null;
@@ -216,9 +229,11 @@ public final class ShadowPick {
     public static void observe(Ray ray, long frame, double wallDistance) {
         if (!active || frame != Capture.frame() || request != null) return;
         request = new Request(ray, frame, wallDistance, System.nanoTime());
-        Set<UUID> ids = new LinkedHashSet<>(previous.keySet());
-        ids.addAll(current.keySet());
-        for (UUID id : ids) {
+        // Snapshot before iterating because discard can remove a previous entry.
+        pickIds.clear();
+        for (UUID id:previous.keySet()) pickIds.add(id);
+        for (UUID id:current.keySet()) if (!previous.containsKey(id)) pickIds.add(id);
+        for (UUID id : pickIds) {
             Pose old = previous.get(id);
             if (old != null && !current.containsKey(id)) {
                 Status state = old.placement.state();
@@ -235,14 +250,21 @@ public final class ShadowPick {
         if (request == null) return;
         long start = System.nanoTime();
         try {
-            Set<UUID> ids = new LinkedHashSet<>(current.keySet());
-            ids.addAll(before.keySet());
-            List<Candidate> results = new ArrayList<>(ids.size());
-            for (UUID id : ids) {
+            List<Candidate> results = new ArrayList<>(Math.max(current.size(),before.size()));
+            for (var entry : current.entrySet()) {
+                UUID id=entry.getKey();
                 Before prior = before.get(id);
                 Reading absent = missing(discarded.getOrDefault(id, Status.MISSING));
                 results.add(new Candidate(id, prior == null ? absent : prior.exact,
-                    prior == null ? absent : prior.prediction, read(id, current.get(id), request.frame)));
+                    prior == null ? absent : prior.prediction, read(id, entry.getValue(), request.frame)));
+            }
+            for (var entry : before.entrySet()) {
+                UUID id=entry.getKey();
+                if (!current.containsKey(id)) {
+                    Before prior=entry.getValue();
+                    results.add(new Candidate(id,prior.exact,prior.prediction,
+                        missing(discarded.getOrDefault(id,Status.MISSING))));
+                }
             }
             long end = System.nanoTime();
             latest = new Frame(request, List.copyOf(results), overflow, pickWorkNs, end-start, end, updateNs);

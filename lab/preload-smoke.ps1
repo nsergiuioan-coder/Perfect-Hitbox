@@ -5,11 +5,15 @@ try {
     $dir = 'build/preload-smoke'
     New-Item -ItemType Directory -Force $dir | Out-Null
     $argsPath = "$dir/classpath.args"
-    $jar = 'mod/build/libs/perfecthitbox-0.3.0.jar'
+    $jar = 'mod/build/libs/perfecthitbox-0.3.1.jar'
     $line = '-cp "' + $jar + ';' + $dir + ';' + $cp.Replace('\','/') + '"'
     [IO.File]::WriteAllText((Join-Path (Get-Location) $argsPath), $line)
-    javac -proc:none "@$argsPath" -d $dir lab/fixture/PreloadSmoke.java
+    javac -proc:none "@$argsPath" -d $dir lab/fixture/PreloadSmoke.java lab/fixture/ReuseSmoke.java
     if ($LASTEXITCODE) { throw 'Fixture compile failed' }
+    foreach ($case in 'repeat','allocate') {
+        java "@$argsPath" perfecthitbox.client.ReuseSmoke $case
+        if ($LASTEXITCODE) { throw "Reuse smoke failed for $case" }
+    }
     foreach ($value in 'true','false') {
         java "-Dperfecthitbox.preload=$value" "@$argsPath" perfecthitbox.client.PreloadSmoke $value
         if ($LASTEXITCODE) { throw "Preload smoke failed for $value" }

@@ -1,8 +1,14 @@
-# Perfect Hitbox 0.3.0 · Geometria preparata al caricamento
+# Perfect Hitbox 0.3.1 · Geometria preparata al caricamento
 
 Versione diagnostica per Minecraft 1.21.1 e NeoForge 21.1.268. Installare una sola versione del mod per profilo. Il sistema lascia inalterati la selezione effettiva, la portata, i pacchetti, il danno e le collisioni.
 
-Il JAR con DLL verificato sul banco ha SHA-256 `47dbcbd841f181fc22d1e1703ad7c93d880b7f644875a359da13860664bc6124`.
+Il JAR con DLL verificato sul banco ha SHA-256 `805960ed14479c8205659cd823768209d7fc38fe3fa5824bef340101840b220c`.
+
+## Riuso tra fotogrammi
+
+Ogni posa preparata conserva l’ultimo esito, comprese le mancate intersezioni. La previsione può leggerlo soltanto per la stessa posa e con origine del modello, occhio, direzione, portata e distanza della parete uguali. I controlli di validità della posa precedono il riuso. Anche a mirino fermo la posa corrente riceve il suo calcolo. In movimento il risparmio può diminuire.
+
+Il thread di rendering riutilizza le matrici quando la posa è uscita sia dal fotogramma corrente sia dal precedente. Rimuove i riferimenti ai modelli e conserva fino a 512 buffer, ciascuno con al massimo 128 posti. Una posa più grande funziona ancora, ma il suo buffer non viene trattenuto. Il cambio di mondo e il ricaricamento delle risorse svuotano la riserva.
 
 ## Cosa viene preparato
 
@@ -26,7 +32,7 @@ Se la preparazione riesce, il dispatcher esegue il renderer una sola volta con i
 
 ## Diagnostica e riproduzione
 
-`-Dperfecthitbox.preload=false` all’avvio disattiva la preparazione automatica e gli adattatori. `-Dperfecthitbox.rust=false` controlla separatamente la DLL inclusa. Per compilare con DLL seguire i requisiti della [versione precedente](rust-build.md). Il prodotto ora è `mod/build/libs/perfecthitbox-0.3.0.jar`.
+`-Dperfecthitbox.preload=false` all’avvio disattiva la preparazione automatica e gli adattatori. `-Dperfecthitbox.rust=false` controlla separatamente la DLL inclusa. Per compilare con DLL seguire i requisiti della [versione precedente](rust-build.md). Il prodotto ora è `mod/build/libs/perfecthitbox-0.3.1.jar`.
 
 ```powershell
 .\gradlew.bat -PwithRust build
@@ -49,7 +55,9 @@ Il metodo `perfecthitbox.client.Preload.stats()` fornisce contatori cumulativi. 
 | `mixed`, `fallback` | Acquisizioni miste o interamente tradizionali |
 | `materialized` | Chiamate preparate ricostruite per un osservatore |
 | `translucent` | Passaggi traslucidi accettati con il criterio restrittivo descritto sopra |
-| `queries` | Interrogazioni di pose preparate, anche senza intersezioni |
+| `queries` | Ricerche eseguite sulle pose preparate, incluse quelle senza intersezione |
+| `reusedQueries` | Ricerche identiche evitate sulla stessa posa |
+| `reusedBuffers` | Buffer di matrici recuperati dalla riserva |
 | `bakeErrors`, `reloads` | Errori di preparazione o adattamento e ricaricamenti del dispatcher |
 
 I contatori misurano il percorso usato e vanno letti insieme agli stati di validità della singola posa. I rapporti storici delle versioni 0.1.0 e 0.2.0 si riferiscono ai rispettivi JAR.

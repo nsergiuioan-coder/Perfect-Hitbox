@@ -15,6 +15,7 @@ public final class Preload {
     private static final boolean ENABLED = Boolean.parseBoolean(System.getProperty("perfecthitbox.preload","true"));
     private static final LongAdder MODEL = new LongAdder(), GEO = new LongAdder(), ERRORS = new LongAdder();
     private static long models, geos, prepared, mixed, fallback, materialized, queries, reloads, custom, translucent;
+    private static long reusedQueries, reusedBuffers;
     private static final List<Adapter> ADAPTERS = new CopyOnWriteArrayList<>();
 
     /** Return null unless the entire visible body is covered by this adapter. */
@@ -62,7 +63,8 @@ public final class Preload {
             Map.entry("bakeErrors",ERRORS.sum()), Map.entry("modelDraws",models), Map.entry("geoDraws",geos),
             Map.entry("prepared",prepared), Map.entry("mixed",mixed), Map.entry("fallback",fallback),
             Map.entry("materialized",materialized), Map.entry("queries",queries), Map.entry("reloads",reloads),
-            Map.entry("custom",custom), Map.entry("translucent",translucent));
+            Map.entry("custom",custom), Map.entry("translucent",translucent),
+            Map.entry("reusedQueries",reusedQueries), Map.entry("reusedBuffers",reusedBuffers));
     }
     static void translucent() { translucent++; }
     static void reload() {
@@ -157,26 +159,59 @@ public final class Preload {
         if (sink instanceof VertexTap tap) tap.end();
     }
 
-    private record Draw(Shape shape, Matrix4f pose, int pass) {}
+    // Only the client render thread owns these buffers. Snapshot retirement
+    // releases all model references before the storage can be reused.
+    private static final ArrayDeque<Draw[]> buffers = new ArrayDeque<>();
+    private static final class Draw {
+        final Matrix4f pose = new Matrix4f();
+        Shape shape;
+        int pass;
+    }
+    static void clearBuffers() { buffers.clear(); }
 
     /** A frame owns only fixed poses and references to immutable model geometry. */
-    static final class Frame {
-        private final ArrayList<Draw> draws = new ArrayList<>();
-        private boolean outOfOrder;
+    static final class Frame implements AutoCloseable {
+        private Draw[] draws;
+        private int size;
+        private boolean outOfOrder, closed, hasFaces;
+        private Vec lastOrigin;
+        private Ray lastRay;
+        private double lastWall;
+        private Optional<Hit> lastResult;
         private final Matrix4f inverse;
         private final Prepared adapterPose;
         Frame(Matrix4f inverse) { this.inverse=inverse; adapterPose=null; }
         Frame(Prepared pose) { this.inverse=null; adapterPose=pose; custom++; }
         void add(Shape shape, Matrix4f pose, int pass) {
+            if (closed) throw new IllegalStateException("Retired frame");
+            lastResult=null;
             if (shape.geo) geos++; else models++;
-            if (!draws.isEmpty() && pass<draws.getLast().pass) outOfOrder=true;
-            draws.add(new Draw(shape,new Matrix4f(pose),pass));
+            if (draws==null) {
+                draws=buffers.pollFirst();
+                if (draws==null) draws=new Draw[16];
+                else reusedBuffers++;
+            }
+            if (size==draws.length) draws=Arrays.copyOf(draws,2*size);
+            if (size>0 && pass<draws[size-1].pass) outOfOrder=true;
+            Draw draw=draws[size];
+            if (draw==null) draws[size]=draw=new Draw();
+            draw.pose.set(pose);
+            draw.shape=shape;
+            draw.pass=pass;
+            size++;
+            hasFaces |= shape.mesh.faceCount()>0;
         }
-        long bytes() { return 256L + 160L*draws.size(); }
-        boolean empty() {
-            if (adapterPose!=null) return false;
-            for (var draw:draws) if (draw.shape.mesh.faceCount()>0) return false;
-            return true;
+        long bytes() { return 256L + 160L*size; }
+        boolean empty() { return adapterPose==null && !hasFaces; }
+        @Override public void close() {
+            if (closed) return;
+            closed=true;
+            if (draws!=null && draws.length<=128 && buffers.size()<512) {
+                for (int i=0;i<size;i++) draws[i].shape=null;
+                buffers.addLast(draws);
+            }
+            draws=null;
+            size=0;
         }
 
         // Match the two float transforms of the renderer and Capture.accept separately.
@@ -194,9 +229,26 @@ public final class Preload {
             }
         }
         void emit(List<VertexTap> passes) {
-            for (var draw:draws) transform(draw,passes.get(draw.pass).stream,null);
+            for (int i=0;i<size;i++) {
+                var draw=draws[i];
+                transform(draw,passes.get(draw.pass).stream,null);
+            }
         }
         Optional<Hit> first(Vec origin, Ray world, double wall) {
+            if (closed) throw new IllegalStateException("Retired frame");
+            // Scoped to this immutable pose only. Even a one-ULP reach or wall
+            // change must go through the full intersection path.
+            if (lastResult!=null && lastWall==wall && origin.equals(lastOrigin) && world.equals(lastRay)) {
+                reusedQueries++;
+                return lastResult;
+            }
+            Optional<Hit> result=trace(origin,world,wall);
+            lastOrigin=origin;
+            lastRay=world;
+            lastWall=wall;
+            return lastResult=result;
+        }
+        private Optional<Hit> trace(Vec origin, Ray world, double wall) {
             queries++;
             if (adapterPose!=null) {
                 return adapterPose.first(origin,world,wall).filter(hit ->
@@ -207,7 +259,7 @@ public final class Preload {
             // Assembler concatenates passes in buffer-request order. Stable
             // sorting preserves emission order inside each pass on ties.
             if (outOfOrder) {
-                draws.sort(Comparator.comparingInt(Draw::pass));
+                Arrays.sort(draws,0,size,Comparator.comparingInt(draw -> draw.pass));
                 outOfOrder=false;
             }
             var ray=new Ray(new Vec(o.x()-origin.x(),o.y()-origin.y(),o.z()-origin.z()),
@@ -216,7 +268,8 @@ public final class Preload {
             int base=0;
             var a=new Vector3f(); var b=new Vector3f();
             var lo=new Vector3f(); var hi=new Vector3f();
-            for (var draw:draws) {
+            for (int i=0;i<size;i++) {
+                var draw=draws[i];
                 Shape shape=draw.shape;
                 draw.pose.transformAab(shape.lo,shape.hi,a,b);
                 inverse.transformAab(a,b,lo,hi);

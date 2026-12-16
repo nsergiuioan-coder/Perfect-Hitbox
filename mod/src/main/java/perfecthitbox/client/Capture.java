@@ -45,7 +45,7 @@ public final class Capture implements MultiBufferSource {
     private Preload.Frame provisionalPose;
     private int provisionalIndex, provisionalCount, nonSkipped;
     private boolean provisionalRaw;
-    private final List<String> passes = new ArrayList<>();
+    private final List<String> passes = observer==null ? null : new ArrayList<>();
     private MultiBufferSource delegate;
     private final Matrix4f inverse = new Matrix4f();
     private int vertices;
@@ -114,12 +114,12 @@ public final class Capture implements MultiBufferSource {
             };
             if (kind == RenderPass.BODY && (mode == null || type.format() != DefaultVertexFormat.NEW_ENTITY))
                 kind = RenderPass.AMBIGUOUS;
-            passes.add(type.name + "/" + kind);
+            if (passes!=null) passes.add(type.name + "/" + kind);
             if (kind!=RenderPass.SKIP) nonSkipped++;
             if (Preload.enabled() && nonSkipped==1 && kind==RenderPass.AMBIGUOUS &&
                     RenderPass.provisional(type.name,layer,root,
                         mode==Assembler.Mode.QUADS && type.format()==DefaultVertexFormat.NEW_ENTITY)) {
-                provisionalIndex=passes.size()-1;
+                if (passes!=null) provisionalIndex=passes.size()-1;
                 provisional=new VertexTap(original,this,mode,-1);
                 return provisional;
             }
@@ -219,7 +219,7 @@ public final class Capture implements MultiBufferSource {
                     prepared=provisionalPose;
                     vertices=provisionalCount;
                     taps.add(provisional);
-                    passes.set(provisionalIndex,"entity_translucent/BODY");
+                    if (passes!=null) passes.set(provisionalIndex,"entity_translucent/BODY");
                     Preload.translucent();
                 } else ambiguous=true;
             }
@@ -228,7 +228,7 @@ public final class Capture implements MultiBufferSource {
             boolean output=observer!=null;
             var surface=fast && !output ? Optional.<Surface>empty() : end();
             Preload.report(prepared!=null,raw,output);
-            Sample sample = new Sample(id, frame, partial, surface, vertices, List.copyOf(passes),
+            Sample sample = new Sample(id, frame, partial, surface, vertices, passes==null ? List.of() : List.copyOf(passes),
                 ambiguous, invalid, startedNs, System.nanoTime());
             if (placement != null) ShadowPick.publish(placement, sample, fast ? prepared : null);
             if (output) observer.accept(sample);
