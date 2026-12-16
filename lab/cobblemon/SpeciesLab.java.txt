@@ -1,0 +1,149 @@
+record Trial(int id,String species,String key,double width,double height,String server,boolean profile) {}
+    private volatile List<Trial> current;
+    private volatile boolean clientReady;
+    private List<?> species;
+    private final List<Mob> active=new ArrayList<>();
+    private final List<String> rows=new ArrayList<>();
+    private int index,delay;
+    private long startedAt;
+    private Object make(Object species,Level level,EntityType<?> type)throws Exception{
+        Object pokemon=species.getClass().getMethod("create",int.class).invoke(species,50);
+        Class<?> clazz=Class.forName("com.cobblemon.mod.common.entity.pokemon.PokemonEntity");
+        return clazz.getConstructor(Level.class,pokemon.getClass(),EntityType.class).newInstance(level,pokemon,type);
+    }
+    private static String key(Object s)throws Exception{return s.getClass().getMethod("getResourceIdentifier").invoke(s).toString();}
+    private static String identity(Mob m)throws Exception {
+        Object p=m.getClass().getMethod("getPokemon").invoke(m);
+        return key(p.getClass().getMethod("getSpecies").invoke(p));
+    }
+    private static void pose(Mob mob){
+        mob.setYRot(0);mob.setXRot(0);mob.yRotO=0;mob.xRotO=0;
+        mob.yBodyRot=mob.yHeadRot=mob.yBodyRotO=mob.yHeadRotO=0;
+    }
+    @SubscribeEvent public void run(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) throws Exception {
+        if(!clientReady||done||current!=null)return;
+        var server=event.getServer();
+        if(server.getPlayerList().getPlayerCount()!=1)return;
+        var player=server.getPlayerList().getPlayers().getFirst();
+        if(player.tickCount<80)return;
+        var level=player.serverLevel();
+        if(species==null){
+            var registry=Class.forName("com.cobblemon.mod.common.api.pokemon.PokemonSpecies");
+            var list=new ArrayList<>((Collection<?>)registry.getMethod("getImplemented").invoke(null));
+            list.sort(Comparator.comparing(v->{try{return key(v);}catch(Exception e){throw new RuntimeException(e);}}));
+            species=list;
+            rows.add("species,type,serverWidth,serverHeight,serverMask,profile,clientWidth,clientHeight,eligible,faces,ref,client,invalid,status");
+            System.out.println("SWARM_TOTAL "+species.size());
+        }
+        for(Mob m:active)m.discard();
+        active.clear();
+        if(index==species.size()){
+            Files.write(Path.of("swarm.csv"),rows);
+            Files.writeString(Path.of("universal.json"),"{}");
+            done=true;
+            return;
+        }
+        var batch=new ArrayList<Trial>();
+        var id=net.minecraft.resources.ResourceLocation.parse("cobblemon:pokemon");
+        var type=BuiltInRegistries.ENTITY_TYPE.get(id);
+        var lookup=PoseSync.class.getDeclaredMethod("get",net.minecraft.resources.ResourceLocation.class);
+        lookup.setAccessible(true);
+        boolean profile=lookup.invoke(null,id)!=null;
+        var range=player.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ENTITY_INTERACTION_RANGE);
+        double was=range.getBaseValue();
+        range.setBaseValue(was+20-player.entityInteractionRange());
+        var home=player.position();
+        float yaw=player.getYRot(),pitch=player.getXRot();
+        try{
+            for(int j=0;j<5 && index<species.size();j++){
+                var s=species.get(index++);
+                String name=key(s);
+                try {
+                    var mob=(Mob)make(s,level,type);
+                    mob.setNoGravity(true);mob.setNoAi(true);mob.setPersistenceRequired();
+                    double x=home.x,y=home.y+20,z=home.z+42-j*10;
+                    mob.moveTo(x,y,z,0,0);pose(mob);
+                    if(!level.addFreshEntity(mob))throw new IOException("entity rejected");
+                    active.add(mob);
+                    if(!identity(mob).equals(name))throw new IOException("identity mismatch");
+                    double w=mob.getBbWidth(),h=mob.getBbHeight();
+                    StringBuilder bits=new StringBuilder();
+                    for(int t=0;t<121;t++){
+                        double ox=(t%11-5)*.136*w,oy=(t/11+.47)*.106*h;
+                        player.moveTo(x+ox,y+oy-player.getEyeHeight(),z+5,180,0);
+                        var nearest=Melee.nearest(player);
+                        bits.append(nearest!=null && Melee.root(nearest.entity())==mob?'1':'0');
+                    }
+                    batch.add(new Trial(mob.getId(),name,BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString(),w,h,bits.toString(),profile));
+                }catch(Throwable failure){
+                    System.out.println("SERVER_FAIL "+name+" "+failure);
+                    if(index<7)failure.printStackTrace();
+                    rows.add(name+",,,,,,,,,,,,,server_error");
+                }
+            }
+        }finally{
+            player.moveTo(home.x,home.y,home.z,yaw,pitch);
+            range.setBaseValue(was);
+        }
+        if(index%50==0 || index==5){
+            Files.write(Path.of("swarm.csv"),rows);
+            System.out.println("SWARM_CHECK "+index+" "+active.size());
+        }
+        if(index==5 && active.isEmpty())throw new AssertionError("no entities created");
+        delay=0;startedAt=System.nanoTime();
+        current=batch;
+    }
+    @SubscribeEvent public void frame(RenderFrameEvent.Post event)throws Exception{
+        var mc=Minecraft.getInstance();
+        if(done||mc.level==null||mc.player==null||mc.getOverlay()!=null)return;
+        clientReady=true;
+        var batch=current;
+        if(batch==null)return;
+        if(++delay<2)return;
+        if(System.nanoTime()-startedAt<1600000000L)for(var test:batch){
+            var e=mc.level.getEntity(test.id());
+            if(!(e instanceof Mob mob)||mob.tickCount<1||!identity(mob).equals(test.species()))return;
+        }
+        for(var test:batch){
+            String line=test.species()+","+test.key()+","+test.width()+","+test.height()+","+test.server()+","+test.profile()+",";
+            try {
+                var mob=(Mob)mc.level.getEntity(test.id());
+                if(mob==null || !identity(mob).equals(test.species()))throw new IOException("client identity");
+                pose(mob);
+                rows.add(line+observe(mc,mob));
+                samples.remove(mob.getUUID());
+            }catch(Throwable failure){
+                System.out.println("CLIENT_FAIL "+test.species()+" "+failure);
+                if(index<=10)failure.printStackTrace();
+                rows.add(line+",,,,,,,client_error");
+            }
+        }
+        if(index==5 && rows.stream().noneMatch(r->r.endsWith(",ok")))throw new AssertionError("no client captures");
+        current=null;
+    }
+    private String observe(Minecraft mc,Mob mob)throws Exception{
+        var dispatcher=mc.getEntityRenderDispatcher();
+        double w=mob.getBbWidth(),h=mob.getBbHeight();
+        var eligible=AttackPick.class.getDeclaredMethod("eligible",Entity.class,Entity.class,net.minecraft.world.entity.player.Player.class);
+        eligible.setAccessible(true);
+        var allowed=eligible.invoke(null,mob,mc.getCameraEntity(),mc.player);
+        var sample=AttackPick.class.getDeclaredMethod("sample",Minecraft.class,Entity.class,Ray.class,double.class);
+        sample.setAccessible(true);
+        Vec eye=new Vec(mob.getX(),mob.getY()+h*.5,mob.getZ()+5);
+        var row=new LinkedHashMap<String,Object>();
+        //RENDER
+        StringBuilder ref=new StringBuilder(),client=new StringBuilder();
+        int invalid=0;
+        for(int j=0;j<121;j++){
+            double ox=(j%11-5)*.136*w,oy=(j/11+.47)*.106*h;
+            var direction=new Vec(0,0,-1);
+            var ray=new Ray(new Vec(mob.getX()+ox,mob.getY()+oy,mob.getZ()+5),direction,20);
+            var expected=Direct.first(new Ray(new Vec(ox,oy,5),direction,20),surface,Double.POSITIVE_INFINITY);
+            var hit=(AttackPick.Entry)sample.invoke(null,mc,mob,ray,Double.POSITIVE_INFINITY);
+            if(hit.source()!=AttackPick.Source.CLICK && hit.source()!=AttackPick.Source.CLICK_VISUAL)invalid++;
+            client.append(hit.hit()==null?'0':'1');
+            ref.append(expected.isPresent()?'1':'0');
+        }
+        return w+","+h+","+allowed+","+surface.faceCount()+","+ref+","+client+","+invalid+",ok";
+    }
+}

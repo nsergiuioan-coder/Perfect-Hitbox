@@ -1,0 +1,14 @@
+body 10.0 6.88 target cancelled=0 true
+gap 10.0 10.0 none cancelled=0 true
+tooFar 10.0 10.0 none cancelled=0 true
+wrongAim 10.0 10.0 none cancelled=0 true
+wall 10.0 10.0 none cancelled=0 true
+nearest 10.0 10.0 other cancelled=0 true
+extended 10.0 6.88 target cancelled=0 true
+protrusion 10.0 6.88 target cancelled=0 true
+duplicate 10.0 6.88 target cancelled=0 true
+modded 12.0 8.88 target cancelled=0 true
+multipartWrong 3000.0 3000.0 other cancelled=0 true
+multipartVeto 3000.0 3000.0 target cancelled=3 true
+swingOnly 10.0 10.0 target cancelled=0 true
+multipartEquipped 3000.0 3000.0 target cancelled=3 true

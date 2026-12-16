@@ -1,4 +1,12 @@
-# Perfect Hitbox 0.5.3
+# Perfect Hitbox 0.5.5
+
+**Build sperimentale.** [Scarica il JAR di prova](https://github.com/nsergiuioan-coder/Perfect-Hitbox/releases/tag/v0.5.5) · [Dati e verifica](lab/cobblemon/README.md)
+
+La 0.5.5 distingue le varianti quando il mob espone un identificatore compatibile nei dati sincronizzati. Il server richiede il profilo al proprietario o a un amministratore che sta osservando l’entità. La forma viene salvata in coordinate relative alla taglia e riutilizzata per esemplari successivi. La prima cattura della variante è rigida e dipende dalla posa osservata. La generazione delle varianti avviene durante gli incontri. La cache è in `config/perfecthitbox/poses-v5/variants-v1`.
+
+Su 905 specie di Cobblemon il client ha superato il 99% per tutte nella posa frontale provata. Dopo il riavvio il server ha superato il 99% per 306 specie, con un accordo medio del 94,05% in gruppo. L’obiettivo per ogni specie rimane aperto. Il costo FPS della 0.5.5 resta da verificare.
+
+## Base della versione 0.5.3
 
 Versione sperimentale per Minecraft Java 1.21.1, NeoForge 21.1.268 e Java 21.
 
