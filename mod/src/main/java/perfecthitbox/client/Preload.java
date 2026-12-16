@@ -182,10 +182,14 @@ public final class Preload {
         if (ENABLED && shape != null && sink instanceof VertexTap tap && tap.mode == Assembler.Mode.QUADS &&
                 pose.isFinite() && pose.isAffine() && pose.determinant3x3()!=0) {
             tap.begin(shape,pose,shape.mesh.xyz().length/3);
+        } else if (ENABLED && shape!=null && sink instanceof ClickGeometry.Sink click &&
+                pose.isFinite() && pose.isAffine() && pose.determinant3x3()!=0) {
+            click.begin(shape.mesh.xyz().length/3);
         }
     }
     public static void end(VertexConsumer sink) {
         if (sink instanceof VertexTap tap) tap.end();
+        else if (sink instanceof ClickGeometry.Sink click) click.end();
     }
 
     // Only the client render thread owns these buffers. Snapshot retirement

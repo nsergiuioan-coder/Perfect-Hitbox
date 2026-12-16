@@ -1,8 +1,8 @@
-# Perfect Hitbox 0.3.3 · Geometria preparata al caricamento
+# Perfect Hitbox 0.3.4 · Posa automatica al clic
 
 Versione diagnostica per Minecraft 1.21.1 e NeoForge 21.1.268. Installare una sola versione del mod per profilo. Il sistema lascia inalterati la selezione effettiva, la portata, i pacchetti, il danno e le collisioni.
 
-Il JAR con DLL verificato sul banco ha SHA-256 `8b32c1fd7899741bc79b3d01241fe13cc664aebcc7adadb5cf37c501e8a8782c`.
+Il JAR con DLL verificato sul banco ha SHA-256 `867acde68b85aa652658e4dad774371c37d6ea68fd21fbe67924898a9fd0c0de`.
 
 ## Posa al clic
 
@@ -12,14 +12,21 @@ Il client campiona un attacco iniziale in `Minecraft.startAttack` dopo i control
 
 | Origine | Interpretazione |
 |---|---|
-| `CLICK` | L’adattatore ha ricostruito la posa con lo stato del tick al clic. |
+| `CLICK` | La geometria corporea è stata campionata al clic dal renderer o da un adattatore facoltativo. |
+| `CLICK_VISUAL` | La posa è corrente ma la superficie comprende passaggi visivi che potrebbero essere accessori o effetti. |
 | `DISPLAYED` | Il nuovo raggio è stato applicato alla posa dell’ultimo fotogramma completato. L’animazione potrebbe essere cambiata. |
 | `UNAVAILABLE` | Posa assente o non valida, entità spostata o ridimensionata, oppure raggio uscito dalla zona garantita dal filtro. |
 | `INVALID` | Errore di campionamento o risposta dell’adattatore non valida. |
 
-Solo per le prime due origini un valore `hit` nullo indica che il raggio non ha colpito quella superficie entro portata e prima del blocco. Le letture sono indipendenti tra loro, anche se un’altra entità è più vicina. Sono esclusi spettatori, entità non selezionabili o invisibili al giocatore, giocatore e telecamera. Non c’è una decisione di combattimento né una verifica lato server.
+Per le prime tre origini un valore `hit` nullo indica che il raggio non ha colpito quella superficie entro portata e prima del blocco. Le letture sono indipendenti tra loro, anche se un’altra entità è più vicina. Sono esclusi spettatori, giocatore, telecamera, entità invisibili al giocatore e non selezionabili, con un’eccezione per i genitori dei mob multipart. Non c’è una decisione di combattimento né una verifica lato server.
 
-Un adattatore può implementare `Preload.Adapter.atClick(renderer, entity, eye)` e restituire un `Preload.Placed` con origine mondiale e posa immutabile. Deve usare lo stato corrente, senza ridisegnare il mob né toccare lo stato grafico. Restituire `null` se non supportato. La registrazione di un adattatore per il rendering da sola non abilita la posa al clic. La previsione sul fotogramma precedente rimane una misura separata.
+Il percorso automatico usa ogni istanza di `Mob` ammessa senza elenchi di specie. Interroga il renderer registrato al tick corrente su uno stack privato, con la traslazione reale del modello e l’illuminazione calcolata dal dispatcher. Il buffer CPU misura direttamente ogni triangolo o quadrilatero `NEW_ENTITY`. Mantiene un’unica primitiva per passaggio, rispetta l’ordine dei buffer in caso di parità e scarta le facce degeneri. Le normali chiamate di disegno del dispatcher non ricevono queste geometrie. Il raggio è limitato dalla portata e dal primo blocco. La superficie di un’entità può sporgere oltre la sua scatola vanilla.
+
+Il filtro degli strati esclude gli accessori già riconosciuti e i passaggi esplicitamente ignorati. Una superficie traslucida viene trattata come corpo se è il solo passaggio utile e tutti i suoi vertici provengono da cubi preparati. Per gli altri passaggi compatibili ma incerti si restituisce `CLICK_VISUAL`. La distinzione può cambiare da una posa all’altra. Formati incompatibili o assenza di facce danno `UNAVAILABLE`. Errori, vertici non finiti o primitive incomplete danno `INVALID`.
+
+Il renderer gira una volta in più per ogni mob idoneo a ogni clic accettato. I buffer forniti non disegnano a schermo, ma il codice delle mod può emettere eventi, aggiornare animazioni, usare buffer propri o produrre altri effetti. Shader, maschere alfa, deformazioni solo GPU e repliche di modelli con stato interno non sono garantiti. Per incompatibilità usare `-Dperfecthitbox.resample=false` per tornare alla lettura della posa mostrata sui mob privi di adattatore. Il calcolo al clic con adattatore rimane disponibile.
+
+Un adattatore facoltativo può implementare `Preload.Adapter.atClick(renderer, entity, eye)` e restituire un `Preload.Placed` con origine mondiale e posa immutabile. Deve usare lo stato corrente senza toccare lo stato grafico. Se restituisce `null`, il percorso automatico rimane disponibile. La previsione sul fotogramma precedente resta una misura separata.
 
 ## Filtro prima della copia delle matrici
 
@@ -57,7 +64,7 @@ Se la preparazione riesce, il dispatcher esegue il renderer una sola volta con i
 
 ## Diagnostica e riproduzione
 
-`-Dperfecthitbox.preload=false` all’avvio disattiva la preparazione automatica e gli adattatori. `-Dperfecthitbox.rust=false` controlla separatamente la DLL inclusa. Per compilare con DLL seguire i requisiti della [versione precedente](rust-build.md). Il prodotto ora è `mod/build/libs/perfecthitbox-0.3.3.jar`.
+`-Dperfecthitbox.preload=false` all’avvio disattiva la preparazione automatica e gli adattatori. `-Dperfecthitbox.rust=false` controlla separatamente la DLL inclusa. Per compilare con DLL seguire i requisiti della [versione precedente](rust-build.md). Il prodotto ora è `mod/build/libs/perfecthitbox-0.3.4.jar`.
 
 ```powershell
 .\gradlew.bat -PwithRust build

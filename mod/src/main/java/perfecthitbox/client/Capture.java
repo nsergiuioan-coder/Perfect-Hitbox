@@ -98,9 +98,13 @@ public final class Capture implements MultiBufferSource {
 
     @Override public VertexConsumer getBuffer(RenderType type) { return buffer(type, RenderPass.BODY, true); }
 
+    static RenderPass layerKind(RenderLayer<?, ?> layer) {
+        if (layer.getClass() == SheepFurLayer.class) return RenderPass.BODY;
+        return DECORATIONS.contains(layer.getClass()) ? RenderPass.SKIP : RenderPass.AMBIGUOUS;
+    }
+
     public MultiBufferSource layer(RenderLayer<?, ?> layer) {
-        if (layer.getClass() == SheepFurLayer.class) return type -> buffer(type, RenderPass.BODY, false);
-        RenderPass kind = DECORATIONS.contains(layer.getClass()) ? RenderPass.SKIP : RenderPass.AMBIGUOUS;
+        RenderPass kind = layerKind(layer);
         // An inactive layer may render nothing. Mark ambiguity only on a real request.
         return type -> buffer(type, kind, false);
     }

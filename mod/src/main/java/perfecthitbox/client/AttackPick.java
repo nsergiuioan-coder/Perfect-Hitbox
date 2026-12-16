@@ -7,13 +7,15 @@ import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import perfecthitbox.*;
 
 /** Diagnostic of an accepted click. All state belongs to the client thread. */
 public final class AttackPick {
-    public enum Source { CLICK, DISPLAYED, UNAVAILABLE, INVALID }
+    public enum Source { CLICK, CLICK_VISUAL, DISPLAYED, UNAVAILABLE, INVALID }
+    private static final boolean RESAMPLE=Boolean.parseBoolean(System.getProperty("perfecthitbox.resample","true"));
     public record Entry(UUID entity, Source source, Hit hit) {}
     public record Result(long sequence, long displayFrame, Ray ray, double wallDistance,
                          UUID vanillaEntity, List<Entry> entries, long elapsedNs) {
@@ -43,13 +45,24 @@ public final class AttackPick {
                 var placed=Preload.atClick(renderer,entity,ray.origin());
                 if (placed!=null) return fresh(entity.getUUID(),placed,ray,wall);
             }
+            if (RESAMPLE && entity instanceof Mob mob)
+                return ClickGeometry.sample(mc,mob,ray,wall);
             return ShadowPick.displayed(entity,ray,wall);
         } catch (RuntimeException | LinkageError error) {
             return new Entry(entity.getUUID(),Source.INVALID,null);
         }
     }
 
+    static boolean eligible(Entity entity,Entity camera,net.minecraft.world.entity.player.Player player) {
+        // A multipart model can expose selection on its children only. Its
+        // renderer, however, emits the geometry on the parent.
+        return entity!=camera && entity!=player && !entity.isRemoved() && !entity.isSpectator()
+            && (entity.isPickable() || entity instanceof Mob && entity.isMultipartEntity())
+            && !entity.isInvisibleTo(player);
+    }
+
     public static void capture() {
+        if (ClickGeometry.sampling()) return;
         latest=null;
         long start=System.nanoTime();
         try {
@@ -71,8 +84,7 @@ public final class AttackPick {
             // Inspect loaded pickable entities only on a click. Vanilla bounds
             // cannot rule out overhanging geometry such as a wing or tail.
             for (Entity entity:mc.level.entitiesForRendering()) {
-                if (entity==camera || entity==mc.player || entity.isRemoved() || entity.isSpectator()
-                        || !entity.isPickable() || entity.isInvisibleTo(mc.player)) continue;
+                if (!eligible(entity,camera,mc.player)) continue;
                 entries.add(sample(mc,entity,ray,wall));
             }
             latest=new Result(++sequence,Capture.frame(),ray,wall,vanilla,entries,System.nanoTime()-start);

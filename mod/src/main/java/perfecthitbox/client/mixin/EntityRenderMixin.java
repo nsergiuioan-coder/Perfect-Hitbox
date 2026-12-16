@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import perfecthitbox.client.Capture;
+import perfecthitbox.client.ClickGeometry;
 import perfecthitbox.client.ShadowPick;
 
 @Mixin(EntityRenderDispatcher.class)
@@ -23,6 +24,10 @@ abstract class EntityRenderMixin {
         "Lnet/minecraft/client/renderer/entity/EntityRenderer;render(Lnet/minecraft/world/entity/Entity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"))
     private void perfecthitbox$render(EntityRenderer<?> renderer, Entity entity, float yaw,
             float partial, PoseStack stack, MultiBufferSource buffers, int light, Operation<Void> render) {
+        if (ClickGeometry.sampling()) {
+            render.call(renderer,entity,yaw,partial,stack,ClickGeometry.discard(),light);
+            return;
+        }
         Capture capture = Capture.begin(entity.getUUID(), Capture.frame());
         capture.attach(buffers, stack);
         var pose = capture.prepare(renderer,entity,partial,stack.last().pose());

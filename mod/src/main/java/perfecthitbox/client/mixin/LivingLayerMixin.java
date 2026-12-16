@@ -10,6 +10,7 @@ import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import perfecthitbox.client.Capture;
+import perfecthitbox.client.ClickGeometry;
 
 @Mixin(LivingEntityRenderer.class)
 abstract class LivingLayerMixin {
@@ -19,6 +20,7 @@ abstract class LivingLayerMixin {
             int light, Entity entity, float swing, float speed, float partial, float age, float yaw,
             float pitch, Operation<Void> render) {
         if (buffers instanceof Capture capture) buffers = capture.layer(layer);
+        else if (buffers instanceof ClickGeometry click) buffers = click.layer(layer);
         render.call(layer, stack, buffers, light, entity, swing, speed, partial, age, yaw, pitch);
     }
 }

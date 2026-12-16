@@ -5,7 +5,7 @@ try {
     $dir = 'build/preload-smoke'
     New-Item -ItemType Directory -Force $dir | Out-Null
     $argsPath = "$dir/classpath.args"
-    $jar = 'mod/build/libs/perfecthitbox-0.3.3.jar'
+    $jar = 'mod/build/libs/perfecthitbox-0.3.4.jar'
     $line = '-cp "' + $jar + ';' + $dir + ';' + $cp.Replace('\','/') + '"'
     [IO.File]::WriteAllText((Join-Path (Get-Location) $argsPath), $line)
     javac -proc:none "@$argsPath" -d $dir lab/fixture/PreloadSmoke.java lab/fixture/ReuseSmoke.java lab/fixture/FilterSmoke.java lab/fixture/AttackSmoke.java

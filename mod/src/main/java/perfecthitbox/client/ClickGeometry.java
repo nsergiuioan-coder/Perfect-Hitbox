@@ -1,0 +1,127 @@
+package perfecthitbox.client;
+
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.world.entity.Mob;
+import perfecthitbox.*;
+
+/** A CPU-only buffer source, private to one renderer invocation. */
+public final class ClickGeometry implements MultiBufferSource {
+    private static final Sink DISCARD=new Sink(null,0,0,0);
+    private static boolean sampling;
+    private final ClickStream stream;
+    private final float x,y,z;
+    private boolean visual,unsupported;
+    private int passes;
+    private Sink translucent;
+
+    private ClickGeometry(Ray ray,double wall,float x,float y,float z) {
+        this.x=x;this.y=y;this.z=z;
+        var eye=ray.origin();
+        // Match the rounded model origin and the inverse dispatch translation
+        // used by normal frame capture. No view or projection matrix is needed.
+        Vec start=new Vec(eye.x()-(eye.x()+x),eye.y()-(eye.y()+y),eye.z()-(eye.z()+z));
+        stream=new ClickStream(new Ray(start,ray.unitDirection(),ray.reach()),wall);
+    }
+
+    public static boolean sampling() { return sampling; }
+    public static MultiBufferSource discard() { return ignored -> DISCARD; }
+
+    static AttackPick.Entry sample(Minecraft mc,Mob mob,Ray ray,double wall) {
+        var id=mob.getUUID();
+        if (sampling || !mc.isSameThread() || mc.level!=mob.level() || mob.isRemoved())
+            return new AttackPick.Entry(id,AttackPick.Source.UNAVAILABLE,null);
+        sampling=true;
+        try {
+            var dispatcher=mc.getEntityRenderDispatcher();
+            var renderer=dispatcher.getRenderer(mob);
+            var offset=renderer.getRenderOffset(mob,1);
+            var eye=ray.origin();
+            var stack=new PoseStack();
+            stack.translate(mob.getX()-eye.x()+offset.x,mob.getY()-eye.y()+offset.y,mob.getZ()-eye.z()+offset.z);
+            var m=stack.last().pose();
+            var buffers=new ClickGeometry(ray,wall,m.m30(),m.m31(),m.m32());
+            // Use the renderer itself, excluding dispatcher shadows, debug boxes
+            // and fire. Never publish this temporary pass as a displayed pose.
+            renderer.render(mob,mob.getYRot(),1,stack,buffers,dispatcher.getPackedLightCoords(mob,1));
+            Hit hit=buffers.stream.hit();
+            if (!stack.clear() || buffers.unsupported || buffers.stream.faces()==0)
+                return new AttackPick.Entry(id,AttackPick.Source.UNAVAILABLE,null);
+            return new AttackPick.Entry(id,buffers.visualOnly() ? AttackPick.Source.CLICK_VISUAL : AttackPick.Source.CLICK,hit);
+        } finally { sampling=false; }
+    }
+
+    private boolean visualOnly() {
+        if (translucent!=null && !RenderPass.acceptProvisional(passes,translucent.baked,
+                translucent.raw,translucent.remaining>=0)) return true;
+        return visual;
+    }
+
+    public MultiBufferSource layer(RenderLayer<?,?> layer) {
+        RenderPass kind=Capture.layerKind(layer);
+        return kind==RenderPass.SKIP ? discard() : type -> buffer(type,kind,false);
+    }
+
+    @Override public VertexConsumer getBuffer(RenderType type) { return buffer(type,RenderPass.BODY,true); }
+
+    private VertexConsumer buffer(RenderType type, RenderPass layer,boolean root) {
+        RenderPass kind=RenderPass.classify(type.name,RenderPass.BODY);
+        if (kind==RenderPass.SKIP) return DISCARD;
+        var mode=switch (type.mode()) {
+            case QUADS -> Assembler.Mode.QUADS;
+            case TRIANGLES -> Assembler.Mode.TRIANGLES;
+            default -> null;
+        };
+        if (mode==null || type.format()!=DefaultVertexFormat.NEW_ENTITY) {
+            unsupported=true;
+            return DISCARD;
+        }
+        // Keep unknown body-like passes, but expose the ambiguity to callers.
+        Sink sink=new Sink(stream.open(mode),x,y,z);
+        if (++passes==1 && RenderPass.provisional(type.name,layer,root,mode==Assembler.Mode.QUADS))
+            translucent=sink;
+        else if (kind==RenderPass.AMBIGUOUS || layer==RenderPass.AMBIGUOUS) visual=true;
+        return sink;
+    }
+
+    static final class Sink implements VertexConsumer {
+        private final ClickStream.Pass pass;
+        private final float dx,dy,dz;
+        private int remaining=-1;
+        private boolean baked,raw;
+        Sink(ClickStream.Pass pass,float x,float y,float z) {
+            this.pass=pass;dx=x;dy=y;dz=z;
+        }
+        void begin(int vertices) {
+            if (pass==null) return;
+            if (remaining>=0) raw=true;
+            remaining=vertices;
+            baked=true;
+        }
+        void end() {
+            if (remaining>0) raw=true;
+            remaining=-1;
+        }
+        @Override public VertexConsumer addVertex(float x,float y,float z) {
+            if (pass!=null) {
+                if (remaining>0) remaining--; else raw=true;
+                pass.accept(x-dx,y-dy,z-dz);
+            }
+            return this;
+        }
+        @Override public void addVertex(float x,float y,float z,int color,float u,float v,
+                                         int overlay,int light,float nx,float ny,float nz) {
+            addVertex(x,y,z);
+        }
+        @Override public VertexConsumer setColor(int r,int g,int b,int a) { return this; }
+        @Override public VertexConsumer setUv(float u,float v) { return this; }
+        @Override public VertexConsumer setUv1(int u,int v) { return this; }
+        @Override public VertexConsumer setUv2(int u,int v) { return this; }
+        @Override public VertexConsumer setNormal(float x,float y,float z) { return this; }
+    }
+}

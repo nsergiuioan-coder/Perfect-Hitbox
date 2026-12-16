@@ -103,7 +103,7 @@ final class ClickScene {
         var actual=result.entries().stream().filter(x->x.entity().equals(boss.getUUID())).findFirst().orElseThrow();
         var generic=result.entries().stream().filter(x->x.entity().equals(cow.getUUID())).findFirst().orElseThrow();
         if(actual.source()!=AttackPick.Source.CLICK) throw new AssertionError(actual);
-        if(generic.source()!=(index%7==6?AttackPick.Source.UNAVAILABLE:AttackPick.Source.DISPLAYED))
+        if(generic.source()!=AttackPick.Source.CLICK)
             throw new AssertionError(generic);
         var delta=boss.position().subtract(eye);
         var dispatcher=mc.getEntityRenderDispatcher();
@@ -111,6 +111,9 @@ final class ClickScene {
         if (obstacles) Capture.observe(sample -> scene.samples.put(sample.id(),sample));
         try {
             dispatcher.render(boss,delta.x,delta.y,delta.z,0,1,new PoseStack(),new Scene.Audit(),LightTexture.FULL_BRIGHT);
+            var shift=cow.position().subtract(eye);
+            scene.samples.remove(cow.getUUID());
+            dispatcher.render(cow,shift.x,shift.y,shift.z,0,1,new PoseStack(),new Scene.Audit(),LightTexture.FULL_BRIGHT);
         } finally { if (obstacles) Capture.observe(null); }
         var surface=scene.samples.get(boss.getUUID()).surface().orElseThrow();
         var dir=mc.player.getViewVector(1).normalize();
@@ -118,12 +121,21 @@ final class ClickScene {
         if(!d.equals(result.ray().unitDirection())) throw new AssertionError("stale aim");
         Vec start=new Vec(eye.x-(eye.x+(float)delta.x),eye.y-(eye.y+(float)delta.y),eye.z-(eye.z+(float)delta.z));
         var expected=Direct.first(new Ray(start,d,result.ray().reach()),surface,result.wallDistance()).orElse(null);
+        var shift=cow.position().subtract(eye);
+        var cowSurface=scene.samples.get(cow.getUUID()).surface().orElseThrow();
+        var cowStart=new Vec(eye.x-(eye.x+(float)shift.x),eye.y-(eye.y+(float)shift.y),eye.z-(eye.z+(float)shift.z));
+        var cowExpected=Direct.first(new Ray(cowStart,d,result.ray().reach()),cowSurface,result.wallDistance()).orElse(null);
+        if(!Objects.equals(cowExpected,generic.hit()))
+            throw new AssertionError("cow "+index+" "+generic.hit()+" expected "+cowExpected);
         Hit hit=actual.hit();
         if(!Objects.equals(hit,expected) || (blocked && hit!=null))
             throw new AssertionError(index+" "+hit+" expected "+expected);
         Map<String,Object> row=new LinkedHashMap<>();
         row.put("sequence",result.sequence());row.put("action",action);row.put("reach",result.ray().reach());
         row.put("blocked",blocked);
+        row.put("cowMoved",index%7==6);
+        row.put("cowExpected",cowExpected);
+        row.put("cowHit",generic.hit());
         row.put("ns",result.elapsedNs());row.put("cow",generic.source());row.put("yaw",mc.player.getYRot());
         row.put("previous",last.atEnd().hit());row.put("expected",expected);row.put("hit",hit);
         rows.add(row);
