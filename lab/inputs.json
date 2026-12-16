@@ -126,5 +126,21 @@
       "member": "assets/tensura/animations/entity/megalodon.animation.json",
       "sha256": "a71501424a14cc671b9b8674b44f7bc8d4442f4285618b3514798281a03766c6"
     }
+  },
+  "lab": {
+    "work": "../../../work",
+    "commit": "f2a0e4fc990a37c83b20fcff9f5a984c69d25303",
+    "original": "neo/build/libs/midnight-charybdis-1.0.0.jar",
+    "control": "mods/control.jar",
+    "files": {
+      "neo/build/libs/midnight-charybdis-1.0.0.jar": "98cd9c32fe4e13de034dd22734dc038094022756d3f1a2669f2c508a37690fc7",
+      "mods/control.jar": "37813c8095836a9e8d9e2456c8d4d265dac28562aa6b3ac0ca7334199b2a89bc",
+      "neo/run/mods/architectury-13.0.12-neoforge.jar": "aa558d884c9d35399bf5471e042d6be30c32e4a1cf0a5d06a4480ad49dba3ac0",
+      "neo/run/mods/geckolib-neoforge-1.21.1-4.9.6.jar": "f1d8bb6beb736d566e1ef5f9cf53ffe32d820668c79ca4599c856c61f4aed9ee",
+      "neo/run/mods/manascore-neoforge-4.0.0.2.jar": "29c4bbdb2ff97518a655d189cb94fdca1f8807380e93c27d260bd75a188a508d",
+      "neo/run/mods/SmartBrainLib-neoforge-1.21.1-1.16.11.jar": "68036561cc5511766d54cc0deabc3fc3a5e68f9e3db2478f2574ec82b494374b",
+      "neo/run/mods/tensura-neoforge-2.0.1.5.jar": "e89a4c8d3c67082ce4c21e8f0bf53098cf4cccf1b26499aa1ebb7b38b5540549",
+      "neo/run/mods/TerraBlender-neoforge-1.21.1-4.1.0.8.jar": "0c49b5ef447a7f09100e9a210888a7347fbda0aa75322063991f6063b25fe3f9"
+    }
   }
 }

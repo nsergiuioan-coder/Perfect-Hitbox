@@ -7,4 +7,7 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-test { useJUnitPlatform() }
+test {
+    useJUnitPlatform()
+    inputs.file(rootProject.file("lab/fixture/passes.csv"))
+}

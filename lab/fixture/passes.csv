@@ -1,0 +1,9 @@
+entity_cutout_no_cull,false,BODY
+entity_translucent,false,AMBIGUOUS
+entity_translucent_cull,true,SKIP
+entity_cutout_no_cull,true,SKIP
+entity_solid,true,SKIP
+beacon_beam,false,SKIP
+entity_translucent_emissive,false,SKIP
+eyes,false,SKIP
+unknown,false,AMBIGUOUS

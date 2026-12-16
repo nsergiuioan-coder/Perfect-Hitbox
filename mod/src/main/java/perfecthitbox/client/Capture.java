@@ -1,0 +1,127 @@
+package perfecthitbox.client;
+
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.logging.LogUtils;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Consumer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import org.joml.Matrix4f;
+import perfecthitbox.Assembler;
+import perfecthitbox.RenderPass;
+import perfecthitbox.Surface;
+
+/** One instance per renderer invocation. No cross-entity or cross-frame buffers. */
+@EventBusSubscriber(modid = "perfecthitbox", value = Dist.CLIENT)
+public final class Capture implements MultiBufferSource {
+    public record Sample(UUID id, long frame, float partial, Optional<Surface> surface,
+                         int vertices, List<String> passes, boolean ambiguous, boolean invalid) {}
+
+    private static long currentFrame;
+    private static Consumer<Sample> observer = sample -> {};
+    private final UUID id;
+    private final long frame;
+    private final List<Assembler> streams = new ArrayList<>();
+    private final List<String> passes = new ArrayList<>();
+    private MultiBufferSource delegate;
+    private final Matrix4f inverse = new Matrix4f();
+    private int vertices;
+    private boolean invalid, ambiguous;
+
+    @SubscribeEvent public static void onFrame(RenderFrameEvent.Pre event) { currentFrame++; }
+    public static long frame() { return currentFrame; }
+    public static void observe(Consumer<Sample> listener) { observer = listener; }
+
+    private Capture(UUID id, long frame) {
+        this.id = id;
+        this.frame = frame;
+    }
+
+    public static Capture begin(UUID id, long frame) { return new Capture(id, frame); }
+
+    public void attach(MultiBufferSource source, PoseStack stack) {
+        // A nested dispatcher invocation must never leak into its parent's geometry.
+        delegate = source instanceof Capture parent ? parent.delegate : source;
+        try {
+            // At dispatch the pose already includes camera-relative translation.
+            // Remove this basis once, leaving the renderer's model transforms intact.
+            inverse.set(stack.last().pose()).invert();
+            if (!inverse.isFinite()) invalid = true;
+        } catch (RuntimeException error) {
+            invalid = true;
+        }
+    }
+
+    @Override public VertexConsumer getBuffer(RenderType type) { return buffer(type, false); }
+
+    public MultiBufferSource decoration() { return type -> buffer(type, true); }
+
+    private VertexConsumer buffer(RenderType type, boolean decoration) {
+        VertexConsumer original = delegate.getBuffer(type);
+        if (invalid) return original;
+        try {
+            RenderPass kind = RenderPass.classify(type.name, decoration);
+            var mode = switch (type.mode()) {
+                case QUADS -> Assembler.Mode.QUADS;
+                case TRIANGLES -> Assembler.Mode.TRIANGLES;
+                default -> null;
+            };
+            if (kind == RenderPass.BODY && (mode == null || type.format() != DefaultVertexFormat.NEW_ENTITY))
+                kind = RenderPass.AMBIGUOUS;
+            passes.add(type.name + "/" + kind);
+            if (kind == RenderPass.AMBIGUOUS) ambiguous = true;
+            if (kind == RenderPass.BODY) {
+                Assembler stream = new Assembler(mode);
+                streams.add(stream);
+                return new VertexTap(original, this, stream);
+            }
+        } catch (RuntimeException error) {
+            invalid = true;
+        }
+        return original;
+    }
+
+    void accept(Assembler stream, float x, float y, float z) {
+        if (invalid) return;
+        try {
+            if (++vertices > 1048576) {
+                invalid = true;
+                return;
+            }
+            stream.accept(
+                inverse.m00()*x + inverse.m10()*y + inverse.m20()*z + inverse.m30(),
+                inverse.m01()*x + inverse.m11()*y + inverse.m21()*z + inverse.m31(),
+                inverse.m02()*x + inverse.m12()*y + inverse.m22()*z + inverse.m32());
+        } catch (RuntimeException error) {
+            invalid = true;
+        }
+    }
+
+    public Optional<Surface> end() {
+        if (invalid || streams.isEmpty()) return Optional.empty();
+        try {
+            Surface surface = Assembler.finish(streams);
+            if (surface.faceCount() > 0) return Optional.of(surface);
+        } catch (RuntimeException error) {
+            invalid = true;
+        }
+        return Optional.empty();
+    }
+
+    public void publish(float partial) {
+        try {
+            observer.accept(new Sample(id, frame, partial, end(), vertices, List.copyOf(passes), ambiguous, invalid));
+        } catch (RuntimeException error) {
+            LogUtils.getLogger().warn("Discarding failed geometry observation", error);
+        }
+    }
+}

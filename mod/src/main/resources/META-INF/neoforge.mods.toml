@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All rights reserved"
+
+[[mods]]
+modId="perfecthitbox"
+version="0.1.0"
+displayName="Perfect Hitbox"
+description="""Client-side diagnostic of animated surfaces."""
+
+[[dependencies.perfecthitbox]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.268,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.perfecthitbox]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[mixins]]
+config="perfecthitbox.mixins.json"
