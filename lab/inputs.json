@@ -1,0 +1,118 @@
+{
+  "archive": {
+    "path": "../../Benchmark evidence.zip",
+    "sha256": "20a146fed27645ff276c99c6e2be6998d46c537426eb2aa4e3ae4d2353913cc5"
+  },
+  "mesh": {
+    "path": "../../Tensura-Charybdis/src/main/resources/assets/midnight/midnight.mesh.gz",
+    "sha256": "327ed5be4528d3303b7ba76e324224871923cf831cc16c8971d1b7cd85e8473d"
+  },
+  "scans": [
+    {
+      "id": "boss_c",
+      "pose": {
+        "frame_a": 27.0,
+        "frame_b": 28.0,
+        "blend": 0.0,
+        "scale": 1.0,
+        "yaw": -0.0,
+        "roll": 0.0,
+        "jaw": 0.0,
+        "stretch": 1.0,
+        "entity_x": 0.0,
+        "entity_y": 83.0,
+        "entity_z": 0.0,
+        "eye_x": -43.0,
+        "eye_y": 104.62000000476837,
+        "eye_z": 34.0
+      },
+      "reach": 64.0,
+      "count": 3321,
+      "rays": {
+        "member": "measurements/boss_c.rays",
+        "sha256": "fb9093e5be2b1dbdd48d7f4d31ec797bef80201aa58e436c7a3941ca0a937531"
+      },
+      "checked": {
+        "member": "measurements/boss_c.checked.csv",
+        "sha256": "03308e1a443fb1d217ef126d17c11de4f5103405e437024fe54fcfcf026a47eb"
+      },
+      "counts": [
+        970,
+        0,
+        0,
+        2351
+      ],
+      "max_error": 0.002
+    },
+    {
+      "id": "off_b",
+      "pose": {
+        "frame_a": 29.0,
+        "frame_b": 30.0,
+        "blend": 0.33333397,
+        "scale": 1.0,
+        "yaw": -0.0,
+        "roll": 0.0,
+        "jaw": 0.0,
+        "stretch": 1.0,
+        "entity_x": 0.0,
+        "entity_y": 83.0,
+        "entity_z": 0.0,
+        "eye_x": -43.0,
+        "eye_y": 104.62000000476837,
+        "eye_z": 34.0
+      },
+      "reach": 64.0,
+      "count": 3321,
+      "rays": {
+        "member": "measurements/off_b.rays",
+        "sha256": "8796b8b0fddffaf04a842da924ce9eb48cc269fde7ce18f9fe7177ab5aff41ae"
+      },
+      "checked": {
+        "member": "measurements/off_b.checked.csv",
+        "sha256": "799d8f0c5cde7f337eb309628b2a1741bcfa874111cc0b3a7fb456658a66b0c6"
+      },
+      "counts": [
+        313,
+        35,
+        631,
+        2342
+      ]
+    },
+    {
+      "id": "ctoff_a",
+      "pose": {
+        "frame_a": 29.0,
+        "frame_b": 30.0,
+        "blend": 0.33333397,
+        "scale": 1.0,
+        "yaw": -0.0,
+        "roll": 0.0,
+        "jaw": 0.0,
+        "stretch": 1.0,
+        "entity_x": 0.0,
+        "entity_y": 83.0,
+        "entity_z": 0.0,
+        "eye_x": -43.0,
+        "eye_y": 104.62000000476837,
+        "eye_z": 34.0
+      },
+      "reach": 64.0,
+      "count": 3321,
+      "rays": {
+        "member": "measurements/ctoff_a.rays",
+        "sha256": "8796b8b0fddffaf04a842da924ce9eb48cc269fde7ce18f9fe7177ab5aff41ae"
+      },
+      "checked": {
+        "member": "measurements/ctoff_a.checked.csv",
+        "sha256": "799d8f0c5cde7f337eb309628b2a1741bcfa874111cc0b3a7fb456658a66b0c6"
+      },
+      "counts": [
+        313,
+        35,
+        631,
+        2342
+      ]
+    }
+  ]
+}
