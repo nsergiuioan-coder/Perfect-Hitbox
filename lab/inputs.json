@@ -114,5 +114,17 @@
         2342
       ]
     }
-  ]
+  ],
+  "holdout": {
+    "path": "../../../work/neo/run/mods/tensura-neoforge-2.0.1.5.jar",
+    "sha256": "e89a4c8d3c67082ce4c21e8f0bf53098cf4cccf1b26499aa1ebb7b38b5540549",
+    "model": {
+      "member": "assets/tensura/geo/entity/megalodon.geo.json",
+      "sha256": "c37e1ee365cf1dbaa80dff6b905ff006a029ca4c0d934db82beebe1454a01cd8"
+    },
+    "animation": {
+      "member": "assets/tensura/animations/entity/megalodon.animation.json",
+      "sha256": "a71501424a14cc671b9b8674b44f7bc8d4442f4285618b3514798281a03766c6"
+    }
+  }
 }
