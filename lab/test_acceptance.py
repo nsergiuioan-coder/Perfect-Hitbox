@@ -1,8 +1,10 @@
+from pathlib import Path
+import tempfile
 import unittest
 
 import numpy as np
 
-from acceptance import evaluate, projected_reference, view_grid
+from acceptance import evaluate, map_inputs, projected_reference, seal_maps, verify_maps, view_grid
 from motion import fixture_origin
 from reference import _nearest_distances
 from server_probe import check_core
@@ -14,6 +16,34 @@ def trial(**changes):
 
 
 class AcceptanceTest(unittest.TestCase):
+    def test_map_provenance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            poses = root / "poses"
+            poses.mkdir()
+            jar = root / "product.jar"
+            jar.write_bytes(b"v1")
+            maps = root / "maps.npz"
+            maps.write_bytes(b"one ray map")
+            for name in ("pose-0", "pose-1"):
+                (poses / (name+".json")).write_text('{"frame":9}')
+                (poses / (name+".tri")).write_text(name)
+            summary = poses / "results.json"
+            summary.write_text('{"pose-0":{"frame":9},"pose-1":{"frame":9}}')
+            inputs = map_inputs(root, jar)
+            seal_maps(root, jar, inputs)
+            verify_maps(root, jar)
+            for path in (jar, summary, poses / "pose-1.json", poses / "pose-0.tri", maps):
+                with self.subTest(path=path):
+                    original = path.read_bytes()
+                    path.write_bytes(original + b" ")
+                    with self.assertRaisesRegex(ValueError, "provenance"):
+                        verify_maps(root, jar)
+                    path.write_bytes(original)
+            jar.write_bytes(b"v2")
+            with self.assertRaisesRegex(ValueError, "changed"):
+                seal_maps(root, jar, inputs)
+
     def test_fallback_is_not_success(self):
         rows = [trial()] * 10000 + [trial(status="NATIVE")] * 100
         report = evaluate(rows)["boss"]

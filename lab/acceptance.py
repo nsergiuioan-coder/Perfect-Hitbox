@@ -145,7 +145,40 @@ def query(paths, rays):
     return np.frombuffer(data, dtype=">f8").reshape(*rays.shape[:-1], 2)
 
 
+def digest_file(path):
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def map_inputs(root, jar):
+    # Frame numbers alone cannot identify frozen poses. Include the aggregate
+    # summary consumed by the scanner and the original per-entity recordings.
+    poses = root / "poses"
+    files = sorted([*poses.glob("*.json"), *poses.glob("*.tri")])
+    return dict(product_sha256=digest_file(jar), mesh_sha256=capture.DATA["mesh"]["sha256"],
+                pose_files_sha256={path.name: digest_file(path) for path in files})
+
+
+def seal_maps(root, jar, inputs):
+    if inputs != map_inputs(root, jar):
+        raise ValueError("Inputs changed during ray replay")
+    manifest = dict(inputs, maps_sha256=digest_file(root / "maps.npz"))
+    temp = root / "maps.json.tmp"
+    temp.write_text(json.dumps(manifest, indent=2))
+    temp.replace(root / "maps.json")
+
+
+def verify_maps(root, jar):
+    manifest = json.loads((root / "maps.json").read_bytes())
+    current = dict(map_inputs(root, jar), maps_sha256=digest_file(root / "maps.npz"))
+    if manifest != current:
+        raise ValueError("Map provenance mismatch: JAR, capture, mesh or maps differ")
+    return manifest
+
+
 def grid_scan(meta):
+    inputs = map_inputs(OUT, product())
+    if meta != json.loads((SOURCE / "results.json").read_bytes()):
+        raise ValueError("Pose metadata differs from saved capture")
     paths, rays, truth = [], [], []
     for i in POSES:
         label = f"pose-{i}"
@@ -165,6 +198,7 @@ def grid_scan(meta):
     np.savez_compressed(OUT / "maps.npz", views=VIEWS, rays=rays, reference=truth,
                         direct=actual[...,0], bvh=actual[...,1],
                         frames=[meta[f"pose-{i}"]["frame"] for i in POSES])
+    seal_maps(OUT, product(), inputs)
     return rays, truth, actual
 
 
@@ -246,6 +280,7 @@ def dynamic():
 def publish(meta, rays, truth, actual):
     capture.verify()
     verify_holdout()
+    provenance = verify_maps(OUT, product())
     if truth.shape != (40,6,41,81) or actual.shape != (*truth.shape,2) or rays.shape != (*truth.shape,8):
         raise ValueError("Incomplete grid")
     rows = []
@@ -269,14 +304,15 @@ def publish(meta, rays, truth, actual):
     with ZipFile(capture.ARCHIVE) as history:
         historical = [_compare_scan(capture.MESH, history, scan) for scan in capture.DATA["scans"]]
     costs = bench_summary.summarize()
-    digest = sha256(product().read_bytes()).hexdigest()
+    digest = provenance["product_sha256"]
     if digest != costs["product_sha256"]:
         raise ValueError("JAR differs from the measured build")
     vanilla = json.loads((OUT / "vanilla.json").read_bytes())
     heldout = json.loads((OUT / "holdout.json").read_bytes())
     if heldout["hashes"] != capture.DATA["holdout"] or vanilla["mods"] != ["fixture.jar", "perfecthitbox.jar"]:
         raise ValueError("Unexpected inventory profile")
-    result = dict(product_sha256=digest, grids=grids, controls=controls(meta), historical=historical,
+    result = dict(product_sha256=digest, maps_sha256=provenance["maps_sha256"],
+                  grids=grids, controls=controls(meta), historical=historical,
                   motion=dynamic(), costs=costs, holdout_exploratory=heldout["types"],
                   inventory=Counter(item["status"] for item in vanilla["types"].values()))
     (OUT / "results.json").write_text(json.dumps(result, indent=2, allow_nan=False))
@@ -296,9 +332,13 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.hidden:
         capture.EVIDENCE = SOURCE
+        expected = digest_file(product())
         meta = capture.capture(POSES)
+        if digest_file(product()) != expected:
+            raise ValueError("JAR changed during capture")
         publish(meta, *grid_scan(meta))
     else:
+        verify_maps(OUT, product())
         meta = json.loads((SOURCE / "results.json").read_bytes())
         with np.load(OUT / "maps.npz") as maps:
             if list(maps["frames"]) != [meta[f"pose-{i}"]["frame"] for i in POSES]:

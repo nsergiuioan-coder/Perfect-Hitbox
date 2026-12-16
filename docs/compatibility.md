@@ -66,4 +66,6 @@ python -m unittest discover -s lab
 
 In `build/evidence/acceptance`, `results.json` separa algoritmi, viste, pose, controlli, movimenti, disponibilità e costi. `maps.txt` mostra le sagome. `maps.npz` indicizza posa, vista, riga dal basso e colonna. Ogni raggio contiene origine xyz, direzione unitaria xyz, portata e distanza dalla parete. Le distanze infinite indicano assenza di intersezione o parete. Coordinate locali all'entità, camera a 100 blocchi da (0, 5, −5), portata offline 160 per inquadrare tutto il modello. `poses/` conserva pose e triangoli. In `motion/` le coordinate sono nel mondo e il primo raggio di ogni file NPZ è quello reale. I controlli statici usano portata 5, tranne il test sintetico con portata da 1,999 a 3.
 
+`maps.json` collega le mappe alle impronte SHA-256 del JAR, della mesh, dei metadati e dei triangoli di ogni posa. `--report` verifica anche l'impronta di `maps.npz` prima di riutilizzare i dati. Un fotogramma condiviso da più pose da solo non identifica una registrazione.
+
 SHA-256 del JAR `23e6835494a6fcec94b41f42b992f5309790e79a9b972500314a0e324cf0bb5c`.
