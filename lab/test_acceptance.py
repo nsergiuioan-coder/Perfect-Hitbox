@@ -1,9 +1,14 @@
+from hashlib import sha256
+import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
+import acceptance
+import motion
 from acceptance import evaluate, map_inputs, projected_reference, seal_maps, verify_maps, view_grid
 from motion import fixture_origin
 from reference import _nearest_distances
@@ -16,6 +21,60 @@ def trial(**changes):
 
 
 class AcceptanceTest(unittest.TestCase):
+    def test_mixed_inventory_builds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("vanilla", "holdout"):
+                path = root / (name + ".json")
+                path.write_text('{"product_sha256":"v1"}')
+                self.assertEqual(acceptance.read_inventory(root, name, "v1")["product_sha256"], "v1")
+                for other in ({"product_sha256": "v2"}, {}):
+                    path.write_text(json.dumps(other))
+                    with self.assertRaisesRegex(ValueError, "provenance"):
+                        acceptance.read_inventory(root, name, "v1")
+
+    def test_mixed_motion_builds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game = root / "game"
+            (game / "mods").mkdir(parents=True)
+            (game / "mods/perfecthitbox.jar").write_bytes(b"v1")
+            for case in ("wing", "bite"):
+                for stage in ("before", "after"):
+                    for suffix in (".json", "-0.json", "-1.json", "-0.tri", "-1.tri"):
+                        (game / f"{case}-{stage}{suffix}").write_bytes(b"sample v1")
+            digest = sha256(b"v1").hexdigest()
+            out = root / "motion"
+            (root / "build").mkdir()
+            with (patch.object(motion, "ROOT", root), patch.object(motion, "OUTPUT", out),
+                  patch.object(motion, "prepare", return_value=game), patch.object(motion, "hidden"),
+                  patch.object(motion, "command"), patch.object(motion, "verify")):
+                cases = ["wing", "bite"]
+                motion.capture(cases)
+                motion.verify_capture(out, cases, digest)
+                with self.assertRaisesRegex(ValueError, "provenance"):
+                    motion.verify_capture(out, cases, sha256(b"v2").hexdigest())
+                for name in ("wing-before.json", "wing-after-0.json", "bite-before-1.tri"):
+                    (out / name).write_bytes(b"sample v2")
+                    with self.assertRaisesRegex(ValueError, "provenance"):
+                        motion.verify_capture(out, cases, digest)
+                    (out / name).write_bytes(b"sample v1")
+                motion.capture(["wing"])
+                with self.assertRaisesRegex(ValueError, "provenance"):
+                    motion.verify_capture(out, cases, digest)
+                (game / "wing-after-1.tri").unlink()
+                with self.assertRaises(FileNotFoundError):
+                    motion.capture(["wing"])
+                with self.assertRaisesRegex(ValueError, "unverified"):
+                    motion.verify_capture(out, ["wing"], digest)
+
+    def test_motion_uses_packaged_product(self):
+        with patch("motion.subprocess.run") as run:
+            run.return_value.stdout = np.array([1.], dtype=">f8").tobytes()
+            motion.direct({"test": (np.zeros((1, 8)), np.zeros(3))})
+            cmd = run.call_args.args[0]
+            self.assertEqual(Path(cmd[cmd.index("-cp")+1]), acceptance.product())
+
     def test_map_provenance(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -30,6 +89,13 @@ class AcceptanceTest(unittest.TestCase):
                 (poses / (name+".tri")).write_text(name)
             summary = poses / "results.json"
             summary.write_text('{"pose-0":{"frame":9},"pose-1":{"frame":9}}')
+            with self.assertRaisesRegex(ValueError, "unverified"):
+                map_inputs(root, jar)
+            source = root / "game"
+            poses.rename(source)
+            poses.mkdir()
+            acceptance.capture.save_recording(source, poses, [p.name for p in source.iterdir()],
+                                              sha256(jar.read_bytes()).hexdigest())
             inputs = map_inputs(root, jar)
             seal_maps(root, jar, inputs)
             verify_maps(root, jar)
@@ -41,7 +107,7 @@ class AcceptanceTest(unittest.TestCase):
                         verify_maps(root, jar)
                     path.write_bytes(original)
             jar.write_bytes(b"v2")
-            with self.assertRaisesRegex(ValueError, "changed"):
+            with self.assertRaisesRegex(ValueError, "changed|provenance"):
                 seal_maps(root, jar, inputs)
 
     def test_fallback_is_not_success(self):

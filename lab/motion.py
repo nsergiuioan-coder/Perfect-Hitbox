@@ -3,35 +3,43 @@
 from argparse import ArgumentParser
 import json
 from pathlib import Path
-import shutil
 import struct
 import subprocess
 import tempfile
 
 import numpy as np
 
-from capture import MESH, ROOT, command, compare, prepare, verify
+from capture import MESH, ROOT, command, compare, digest_file, prepare, save_recording, verify, verify_recording
 from hidden import hidden
 from reference import _nearest_distances, _posed_triangles
+from server_probe import product
 
 OUTPUT = ROOT / "build/evidence/motion"
 CASES = ("wing", "bite", "roll", "scale", "teleport", "reload")
+
+
+def recording_files(cases):
+    return [f"{case}-{stage}{suffix}" for case in cases for stage in ("before", "after")
+            for suffix in (".json", "-0.json", "-1.json", "-0.tri", "-1.tri")]
+
+
+def verify_capture(root, cases, digest):
+    verify_recording(root, recording_files(cases), digest)
 
 
 def capture(cases):
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
         game = prepare(Path(tmp), "Scene.java")
+        jar = game / "mods/perfecthitbox.jar"
+        digest = digest_file(jar)
         try:
             hidden(command({"motion": ",".join(cases)}), game, OUTPUT / "client.log")
         finally:
             verify()
-        for case in cases:
-            for stage in ("before", "after"):
-                stem = f"{case}-{stage}"
-                for suffix in (".json", "-0.json", "-1.json", "-0.tri", "-1.tri"):
-                    path = game / (stem + suffix)
-                    shutil.copyfile(path, OUTPUT / path.name)
+        if digest_file(jar) != digest:
+            raise ValueError("JAR changed during motion capture")
+        save_recording(game, OUTPUT, recording_files(cases), digest)
 
 
 def metrics(expected, actual):
@@ -128,14 +136,18 @@ def direct(queries):
         local[:, :3] -= origin
         args.append(str(OUTPUT / (label + ".tri")))
         packets.extend([struct.pack(">i", len(local)), local.astype(">f8").tobytes()])
-    cmd = ["java", "-cp", str(ROOT / "core/build/classes/java/main"),
+    cmd = ["java", "-cp", product(),
            str(ROOT / "lab/fixture/ReplayMotion.java"), *args]
     data = subprocess.run(cmd, input=b"".join(packets), stdout=subprocess.PIPE, check=True).stdout
     return dict(zip(queries, np.frombuffer(data, dtype=">f8").reshape(len(args), -1)))
 
 
-def replay(cases):
+def replay(cases, expected_digest=None):
     verify()
+    digest = digest_file(product())
+    if expected_digest is not None and digest != expected_digest:
+        raise ValueError("Motion replay JAR provenance mismatch")
+    verify_capture(OUTPUT, cases, digest)
     queries, recordings = {}, []
     for case in cases:
         for index in range(2):
@@ -193,6 +205,9 @@ def replay(cases):
                                      offline=metrics(truth[1:], None if measured is None else measured[1:]))
         np.savez(OUTPUT / (name + ".npz"), **data)
         results[name] = summary
+    if digest_file(product()) != digest:
+        raise ValueError("JAR changed during motion replay")
+    verify_capture(OUTPUT, cases, digest)
     (OUTPUT / "results.json").write_text(json.dumps(results, indent=2))
     return results
 

@@ -5,12 +5,25 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 from hidden import hidden
 
 
 @unittest.skipUnless(os.name == "nt", "Win32")
 class HiddenTest(unittest.TestCase):
+    def test_broken_output_still_terminates_isolated_child(self):
+        user, kernel = Mock(), Mock()
+        user.CreateDesktopW.return_value = 42
+        kernel.WaitForSingleObject.side_effect = [258, 0]
+        with tempfile.TemporaryDirectory() as tmp, patch("ctypes.WinDLL", side_effect=[user, kernel]), \
+                patch("builtins.print", side_effect=BrokenPipeError):
+            with self.assertRaises(BrokenPipeError):
+                hidden(["child"], Path(tmp), Path(tmp) / "out")
+        kernel.TerminateProcess.assert_called_once()
+        self.assertEqual(kernel.CloseHandle.call_count, 2)
+        user.CloseDesktop.assert_called_once()
+
     def test_timeout_keeps_unrelated_process_alive(self):
         cmd = [sys.executable, "-c", "import os,time; print(os.getpid(), flush=True); time.sleep(20)"]
         with tempfile.TemporaryDirectory() as tmp, subprocess.Popen(cmd, stdout=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as unrelated:

@@ -47,8 +47,8 @@ def hidden(args, directory: Path, log: Path, seconds=240):
                                          str(directory), c.byref(si), c.byref(pi)):
                 raise c.WinError(c.get_last_error())
             proc = t.HANDLE(pi.proc)
-            print(f"Isolated PID {pi.pid} -> {log}", flush=True)
             try:
+                print(f"Isolated PID {pi.pid} -> {log}", flush=True)
                 status = kernel.WaitForSingleObject(proc, int(seconds * 1000))
                 if status == 258:
                     raise TimeoutError(f"Lab process {pi.pid}, log {log}")

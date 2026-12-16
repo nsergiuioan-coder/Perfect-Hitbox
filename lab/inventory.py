@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 from zipfile import ZipFile
 
-from capture import DATA, LAB, ROOT, command, prepare, verify
+from capture import DATA, LAB, ROOT, command, digest_file, prepare, verify
 from hidden import hidden
 from reference import _require_hash
 
@@ -31,6 +31,8 @@ def probe(vanilla):
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
         game = prepare(Path(tmp), "Inventory.java")
         mods = game / "mods"
+        jar = mods / "perfecthitbox.jar"
+        digest = digest_file(jar)
         if vanilla:
             for file in mods.glob("*.jar"):
                 if file.name not in ("fixture.jar", "perfecthitbox.jar"):
@@ -39,8 +41,10 @@ def probe(vanilla):
             hidden(command({"inventory": "minecraft" if vanilla else HOLDOUT}), game, OUT / (label + ".log"))
         finally:
             verify()
+        if digest_file(jar) != digest:
+            raise ValueError("JAR changed during inventory capture")
         rows = json.loads((game / "inventory.json").read_bytes())
-        meta = dict(mods=sorted(p.name for p in mods.iterdir()), types=rows)
+        meta = dict(product_sha256=digest, mods=sorted(p.name for p in mods.iterdir()), types=rows)
         if vanilla:
             meta["baked_cow"] = json.loads((game / "baked-cow.json").read_bytes())
             with (OUT / "vanilla.csv").open("w", newline="", encoding="utf-8") as file:

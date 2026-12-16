@@ -1,7 +1,6 @@
 """Known-pose offline ray acceptance with a hidden, isolated capture client."""
 import argparse
 from collections import Counter, defaultdict
-from hashlib import sha256
 import json
 import struct
 import subprocess
@@ -10,6 +9,7 @@ from zipfile import ZipFile
 import numpy as np
 
 import capture
+from capture import digest_file
 from inventory import OUT, verify_holdout
 import bench_summary
 import motion
@@ -145,17 +145,16 @@ def query(paths, rays):
     return np.frombuffer(data, dtype=">f8").reshape(*rays.shape[:-1], 2)
 
 
-def digest_file(path):
-    return sha256(path.read_bytes()).hexdigest()
-
-
 def map_inputs(root, jar):
     # Frame numbers alone cannot identify frozen poses. Include the aggregate
     # summary consumed by the scanner and the original per-entity recordings.
     poses = root / "poses"
-    files = sorted([*poses.glob("*.json"), *poses.glob("*.tri")])
-    return dict(product_sha256=digest_file(jar), mesh_sha256=capture.DATA["mesh"]["sha256"],
-                pose_files_sha256={path.name: digest_file(path) for path in files})
+    digest = digest_file(jar)
+    names = {p.name for p in poses.iterdir() if p.suffix in (".json", ".tri") and p.name != "capture.json"}
+    hashes = capture.verify_recording(poses, names, digest)
+    if names != set(hashes):
+        raise ValueError("Incomplete pose capture provenance")
+    return dict(product_sha256=digest, mesh_sha256=capture.DATA["mesh"]["sha256"], pose_files_sha256=hashes)
 
 
 def seal_maps(root, jar, inputs):
@@ -260,9 +259,9 @@ def controls(meta):
     return evaluate(rows)
 
 
-def dynamic():
+def dynamic(digest):
     motion.OUTPUT = OUT / "motion"
-    results = motion.replay(motion.CASES)
+    results = motion.replay(motion.CASES, digest)
     rows = []
     for case, record in results.items():
         with np.load(motion.OUTPUT / (case+".npz")) as batch:
@@ -277,10 +276,23 @@ def dynamic():
     return evaluate(rows)
 
 
+def read_inventory(root, name, digest):
+    meta = json.loads((root / (name + ".json")).read_bytes())
+    if meta.get("product_sha256") != digest:
+        raise ValueError(f"{name}: unverified inventory provenance or JAR mismatch")
+    return meta
+
+
 def publish(meta, rays, truth, actual):
     capture.verify()
     verify_holdout()
     provenance = verify_maps(OUT, product())
+    digest = provenance["product_sha256"]
+    motion.verify_capture(OUT / "motion", motion.CASES, digest)
+    vanilla = read_inventory(OUT, "vanilla", digest)
+    heldout = read_inventory(OUT, "holdout", digest)
+    if heldout["hashes"] != capture.DATA["holdout"] or vanilla["mods"] != ["fixture.jar", "perfecthitbox.jar"]:
+        raise ValueError("Unexpected inventory profile")
     if truth.shape != (40,6,41,81) or actual.shape != (*truth.shape,2) or rays.shape != (*truth.shape,8):
         raise ValueError("Incomplete grid")
     rows = []
@@ -304,16 +316,11 @@ def publish(meta, rays, truth, actual):
     with ZipFile(capture.ARCHIVE) as history:
         historical = [_compare_scan(capture.MESH, history, scan) for scan in capture.DATA["scans"]]
     costs = bench_summary.summarize()
-    digest = provenance["product_sha256"]
     if digest != costs["product_sha256"]:
         raise ValueError("JAR differs from the measured build")
-    vanilla = json.loads((OUT / "vanilla.json").read_bytes())
-    heldout = json.loads((OUT / "holdout.json").read_bytes())
-    if heldout["hashes"] != capture.DATA["holdout"] or vanilla["mods"] != ["fixture.jar", "perfecthitbox.jar"]:
-        raise ValueError("Unexpected inventory profile")
     result = dict(product_sha256=digest, maps_sha256=provenance["maps_sha256"],
                   grids=grids, controls=controls(meta), historical=historical,
-                  motion=dynamic(), costs=costs, holdout_exploratory=heldout["types"],
+                  motion=dynamic(digest), costs=costs, holdout_exploratory=heldout["types"],
                   inventory=Counter(item["status"] for item in vanilla["types"].values()))
     (OUT / "results.json").write_text(json.dumps(result, indent=2, allow_nan=False))
     for label in ALGORITHMS:

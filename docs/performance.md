@@ -15,6 +15,8 @@ Ho scelto la scansione diretta dopo un controllo sui limiti dell'intera superfic
 
 Tempi medi per superficie e singolo raggio, inclusa la prima costruzione a caldo dopo 24 cicli di riscaldamento. Ogni registrazione viene ripetuta 64 volte, alternando l'ordine degli algoritmi. Il replay usa le 40 pose T3, le 24 superfici T4 con i raggi registrati e due controlli. Riapplica i vertici già trasformati, ricrea il quarto vertice duplicato del boss e alimenta i controlli come triangoli. Non riproduce il renderer né i confini dei passaggi originali. I raggi ordinari hanno portata 5, quelli estesi 64 con pareti sintetiche su un quarto delle iterazioni. I 4.224 casi ordinari richiedono in media 0,262 ms con la scansione diretta e 0,453 ms con la BVH. Il tempo risparmiato sulla ricerca è inferiore al costo di aggiornamento dell'albero.
 
+Per il replay offline storico, la versione del JAR alle acquisizioni T3 e T4 resta **non verificata**. Il banco ha conservato le impronte dei triangoli ma all'epoca non registrava quella del prodotto copiato nel profilo. Le prove FPS e le nuove acquisizioni di [compatibilità](compatibility.md) hanno verifiche separate.
+
 ## Avvii abbinati
 
 Minecraft 1.21.1 NeoForge 21.1.268, Java 21.0.13.1, Intel Graphics 32.0.101.8132, 1280 × 720, grafica veloce, VSync disattivato, limite a 260 (illimitato), distanze di rendering e simulazione 6 e 5. Ogni processo usa quattro CPU logiche, heap 512–2.500 MiB, profilo temporaneo, desktop privato e audio nullo. Altre applicazioni del PC possono introdurre variabilità. Le misure fuori schermo non prevedono gli FPS sul monitor.
@@ -23,7 +25,7 @@ Ogni avvio crea un mondo piatto con seed 424242 e ora fissa. Il controllo A cons
 
 La camera storica del boss è a (−43, 103, 34), direzione circa (0,7544, −0,2740, −0,5965). Il boss a (0, 83, 0) è fuori dalla portata nativa di 5 blocchi. Qui si misura soprattutto l'acquisizione. Nelle altre scene mucche, maiali, pecore e polli sono in numero uguale. La camera a (0,5, −55, −5) punta in direzione (0, −0,2557, 0,9668) verso una mucca a (0,5, −55, −1). La distanza di visualizzazione delle entità è impostata a 5× per includere anche i modelli piccoli. Il banco controlla un colpo diagnostico a fine disegno, senza cambiare la selezione nativa.
 
-Il protocollo abbreviato approvato in corso di prova mantiene cinque coppie alternate AB/BA per il boss e una sola coppia AB per ciascun gruppo di animali. I tre confronti singoli sono descrittivi. Il test con 300 animali è uno stress test. I valori per il boss sono mediane per colonna. Le variazioni sono calcolate prima in ciascuna coppia e poi aggregate.
+Il protocollo abbreviato approvato in corso di prova mantiene cinque coppie alternate AB/BA per il boss e una sola coppia AB per ciascun gruppo di animali. I tre confronti singoli sono preliminari e descrittivi. Il test con 300 animali è uno stress test. I valori per il boss sono mediane per colonna. Le variazioni sono calcolate prima in ciascuna coppia e poi aggregate.
 
 | Scena | Coppie | FPS A / B | Perdita FPS | p99 ms A / B | Variazione p99 | Frame B | Colpi finali |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -60,7 +62,7 @@ python lab/bench_summary.py
 
 `--pairs` fissa il numero di coppie valide per scena. Anche quando i risultati cadono su entrambi i lati della soglia del 5%, il banco si arresta al numero richiesto. Per ripetere le misure usare una directory di lavoro nuova, così i dati storici restano separati.
 
-Le tracce originali provengono dal commit `a4816f0`. La versione di allora permetteva di estendere automaticamente una serie incerta. In questa prova la condizione non si è mai verificata. Il riepilogo verifica l'hash del programma di acquisizione registrato nei manifest confrontandolo con la copia storica `lab/archive/a4816f0/bench.py.txt` oppure con il programma attuale per una nuova esecuzione.
+Le tracce originali provengono dal commit `a4816f0`. La versione di allora permetteva di estendere automaticamente una serie incerta. In questa prova la condizione non si è mai verificata. Il riepilogo verifica l'hash del programma di acquisizione registrato nei manifest confrontandolo con la copia storica `lab/archive/a4816f0/bench.py.txt` oppure con il programma attuale per una nuova esecuzione. La stessa cartella conserva le versioni originali di `hidden.py` e `capture.py`.
 
 Per l'esecuzione originale, la scena con 32 animali era già partita prima dell'abbreviazione. Il controller si è fermato dopo la prima coppia valida. Il riepilogo grezzo conserva la dicitura di serie incompleta rispetto all'obiettivo iniziale di cinque. `python lab/bench_summary.py` verifica le tracce e produce `build/evidence/bench/summary.json` per il protocollo rivisto. I dati originali sono in `full/boss`, `full/32`, `pilot-1-15-60/100` e `pilot-1-15-60/300`. I test da quattro secondi sono esclusi. Le directory di prova conservano frame, tick, impostazioni, log, immagini del riscaldamento, manifest e hash. I prelievi su thread di rendering usano i contatori JVM. Il tempo CPU del processo include anche il server integrato.
 

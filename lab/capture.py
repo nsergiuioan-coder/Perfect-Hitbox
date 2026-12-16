@@ -26,6 +26,37 @@ EVIDENCE = ROOT / "build/evidence/capture"
 MIXIN = "local/midnight/mixin/BossMixin.class"
 
 
+def digest_file(path):
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def save_recording(game, output, names, digest):
+    # Hash only files from this isolated run, never leftovers in the destination.
+    manifest = output / "capture.json"
+    manifest.unlink(missing_ok=True)
+    hashes = {}
+    for name in names:
+        hashes[name] = digest_file(game / name)
+        shutil.copyfile(game / name, output / name)
+    temp = manifest.with_suffix(".tmp")
+    temp.write_text(json.dumps(dict(product_sha256=digest, files_sha256=hashes), indent=2))
+    temp.replace(manifest)
+
+
+def verify_recording(root, names, digest):
+    path = root / "capture.json"
+    if not path.exists():
+        raise ValueError(f"{root}: unverified capture provenance")
+    manifest = json.loads(path.read_bytes())
+    if manifest.get("product_sha256") != digest:
+        raise ValueError(f"{root}: product provenance mismatch")
+    for name in names:
+        file = root / name
+        if not file.is_file() or manifest["files_sha256"].get(name) != digest_file(file):
+            raise ValueError(f"{file}: capture provenance mismatch")
+    return manifest["files_sha256"]
+
+
 def verify():
     for path, key in [(MESH, "mesh"), (ARCHIVE, "archive")]:
         _require_hash(path.read_bytes(), DATA[key]["sha256"], str(path))
@@ -147,10 +178,14 @@ def capture(poses):
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
         game = prepare(Path(tmp), "Scene.java")
+        jar = game / "mods/perfecthitbox.jar"
+        digest = digest_file(jar)
         try:
             hidden(command({"poses": ",".join(map(str, poses))}), game, EVIDENCE / "client.log")
         finally:
             verify()
+        if digest_file(jar) != digest:
+            raise ValueError("JAR changed during pose capture")
         results = {}
         for label in ["passive", *(f"pose-{p}" for p in poses), "beam"]:
             results[label] = compare(game, label)
@@ -180,10 +215,9 @@ def capture(poses):
             raise ValueError("Unknown layer must signal ambiguity only when requesting a buffer")
         if active["vertices"] != idle["vertices"] or active["forwarded"] != idle["forwarded"] + 4:
             raise ValueError("Expected unknown quad forwarded outside the measured body")
-        for label in results:
-            for ext in (".tri", ".json"):
-                shutil.copyfile(game / (label + ext), EVIDENCE / (label + ext))
-        (EVIDENCE / "results.json").write_text(json.dumps(results, indent=2))
+        (game / "results.json").write_text(json.dumps(results, indent=2))
+        files = [label+ext for label in results for ext in (".tri", ".json")]
+        save_recording(game, EVIDENCE, files + ["results.json"], digest)
     return results
 
 

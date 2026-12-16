@@ -26,17 +26,17 @@ La regressione P0 ha riprodotto i tre campioni storici a 64 blocchi. Il sistema 
 
 ## Quando arriva la posa
 
-Due entità distinte a scale diverse, sei cambi controllati, una richiesta reale per fotogramma e 693 raggi offline per entità e caso. Il banco ha verificato entrambe le origini misurate rispetto alle posizioni imposte. La richiesta reale ha portata 5, le griglie dinamiche 110. Dopo il disegno la scansione diretta concorda col riferimento sui 12 confronti reali e su tutti gli 8.316 raggi delle griglie, con p99 per caso sotto 0,000013 blocchi. I singoli confronti senza positivi non certificano la precisione.
+Due entità distinte a scale diverse, sei cambi controllati, una richiesta reale per fotogramma e 693 raggi offline per entità e caso. Il banco ha verificato entrambe le origini misurate rispetto alle posizioni imposte. La richiesta reale ha portata 5, le griglie dinamiche 110. Dopo il disegno la scansione diretta concorda col riferimento sui 12 confronti reali e su tutti gli 8.316 raggi delle griglie, con p99 per caso sotto 0,000011 blocchi. I singoli confronti senza positivi non certificano la precisione.
 
-**Alla selezione la posa corrente manca in tutti i 12 casi.** Le superfici arrivano da 1,62 a 4,50 ms dopo la richiesta. Per il primo boss, la posa precedente ha un fotogramma di ritardo e i seguenti errori sui 693 raggi per caso.
+**Alla selezione la posa corrente manca in tutti i 12 casi.** Le superfici arrivano da 1,78 a 4,77 ms dopo la richiesta. Per il primo boss, la posa precedente ha un fotogramma di ritardo e i seguenti errori sui 693 raggi per caso.
 
 | Movimento | FP | FN | p99 in blocchi |
 |---|---:|---:|---:|
-| Interpolazione dell'ala | 21 | 65 | 21,02 |
-| Morso | 5 | 2 | 0,81 |
-| Rotolamento | 77 | 66 | 34,63 |
+| Interpolazione dell'ala | 22 | 66 | 21,07 |
+| Morso | 2 | 2 | 0,73 |
+| Rotolamento | 82 | 75 | 23,87 |
 
-La previsione manca anche un colpo reale sull'ala. Per scala, teletrasporto e ricarica delle risorse il prototipo scarta la posa obsoleta. La disponibilità al momento della selezione resta zero anche nelle misure FPS. Cinque coppie sul boss e una per gruppo di 32, 100 e 300 animali indicano perdite rispettive di 34,37%, 15,98%, 22,24% e 20,59%. I tre confronti singoli sono descrittivi. [Protocollo, costi e dispersione](performance.md).
+La previsione manca anche un colpo reale sull'ala. Per scala, teletrasporto e ricarica delle risorse il prototipo scarta la posa obsoleta. La disponibilità al momento della selezione resta zero anche nelle misure FPS. Cinque coppie sul boss e una per gruppo di 32, 100 e 300 animali indicano perdite rispettive di 34,37%, 15,98%, 22,24% e 20,59%. I tre confronti singoli sono preliminari e descrittivi. [Protocollo, costi e dispersione](performance.md).
 
 ## Inventario dei renderer
 
@@ -65,6 +65,8 @@ python -m unittest discover -s lab
 ```
 
 In `build/evidence/acceptance`, `results.json` separa algoritmi, viste, pose, controlli, movimenti, disponibilità e costi. `maps.txt` mostra le sagome. `maps.npz` indicizza posa, vista, riga dal basso e colonna. Ogni raggio contiene origine xyz, direzione unitaria xyz, portata e distanza dalla parete. Le distanze infinite indicano assenza di intersezione o parete. Coordinate locali all'entità, camera a 100 blocchi da (0, 5, −5), portata offline 160 per inquadrare tutto il modello. `poses/` conserva pose e triangoli. In `motion/` le coordinate sono nel mondo e il primo raggio di ogni file NPZ è quello reale. I controlli statici usano portata 5, tranne il test sintetico con portata da 1,999 a 3.
+
+Il banco misura l'impronta SHA-256 del JAR copiato in ciascun profilo prima e dopo l'avvio. La registra in `vanilla.json`, `holdout.json`, `poses/capture.json` e `motion/capture.json`. Gli ultimi due file elencano anche le impronte delle singole registrazioni. Il replay usa il JAR del prodotto. Il rapporto rifiuta input senza queste verifiche, catture parziali o versioni diverse da quella delle prove FPS.
 
 `maps.json` collega le mappe alle impronte SHA-256 del JAR, della mesh, dei metadati e dei triangoli di ogni posa. `--report` verifica anche l'impronta di `maps.npz` prima di riutilizzare i dati. Un fotogramma condiviso da più pose da solo non identifica una registrazione.
 
