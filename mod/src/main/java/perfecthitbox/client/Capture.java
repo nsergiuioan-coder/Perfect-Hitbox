@@ -26,12 +26,15 @@ import perfecthitbox.Surface;
 @EventBusSubscriber(modid = "perfecthitbox", value = Dist.CLIENT)
 public final class Capture implements MultiBufferSource {
     public record Sample(UUID id, long frame, float partial, Optional<Surface> surface,
-                         int vertices, List<String> passes, boolean ambiguous, boolean invalid) {}
+                         int vertices, List<String> passes, boolean ambiguous, boolean invalid,
+                         long startedNs, long finishedNs) {}
 
     private static long currentFrame;
     private static Consumer<Sample> observer = sample -> {};
     private final UUID id;
     private final long frame;
+    private final long startedNs = System.nanoTime();
+    private ShadowPick.Placement placement;
     private final List<Assembler> streams = new ArrayList<>();
     private final List<String> passes = new ArrayList<>();
     private MultiBufferSource delegate;
@@ -39,7 +42,8 @@ public final class Capture implements MultiBufferSource {
     private int vertices;
     private boolean invalid, ambiguous;
 
-    @SubscribeEvent public static void onFrame(RenderFrameEvent.Pre event) { currentFrame++; }
+    @SubscribeEvent public static void onFrame(RenderFrameEvent.Pre event) { ShadowPick.start(++currentFrame); }
+    @SubscribeEvent public static void onEnd(RenderFrameEvent.Post event) { ShadowPick.finish(); }
     public static long frame() { return currentFrame; }
     public static void observe(Consumer<Sample> listener) { observer = listener; }
 
@@ -56,6 +60,7 @@ public final class Capture implements MultiBufferSource {
         try {
             // At dispatch the pose already includes camera-relative translation.
             // Remove this basis once, leaving the renderer's model transforms intact.
+            placement = ShadowPick.placement(id, stack.last().pose());
             inverse.set(stack.last().pose()).invert();
             if (!inverse.isFinite()) invalid = true;
         } catch (RuntimeException error) {
@@ -140,7 +145,10 @@ public final class Capture implements MultiBufferSource {
 
     public void publish(float partial) {
         try {
-            observer.accept(new Sample(id, frame, partial, end(), vertices, List.copyOf(passes), ambiguous, invalid));
+            Sample sample = new Sample(id, frame, partial, end(), vertices, List.copyOf(passes),
+                ambiguous, invalid, startedNs, System.nanoTime());
+            if (placement != null) ShadowPick.publish(placement, sample);
+            observer.accept(sample);
         } catch (RuntimeException error) {
             LogUtils.getLogger().warn("Discarding failed geometry observation", error);
         }

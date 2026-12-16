@@ -80,7 +80,10 @@ def prepare(profile, fixture, product=True):
         shutil.copyfile(product_jar, mods / "perfecthitbox.jar")
         cp += os.pathsep + str(product_jar)
     classes = profile / "fixture"
-    compile_lab(classes, [LAB / "fixture" / fixture], cp)
+    sources = [LAB / "fixture" / fixture]
+    if fixture == "Scene.java":
+        sources.append(LAB / "fixture/MotionScene.java")
+    compile_lab(classes, sources, cp)
     with ZipFile(mods / "fixture.jar", "w") as out:
         out.writestr("META-INF/neoforge.mods.toml",
                      'modLoader="javafml"\nloaderVersion="[4,)"\nlicense="Private"\n'

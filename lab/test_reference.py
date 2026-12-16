@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from reference import replay
+from reference import replay, _posed_triangles
 
 
 MANIFEST = Path(__file__).with_name("inputs.json")
@@ -67,6 +67,23 @@ class HistoricalReplayTest(unittest.TestCase):
 
             self.assert_counts((0, 1, 0, 0), replay(mesh, rays, 64))
             self.assert_counts((1, 0, 0, 0), replay(mesh, rays, 64.01))
+            doubled = rays.replace(b'0,0,1,64.01', b'0,0,2,64.01')
+            self.assert_counts((0, 1, 0, 0), replay(mesh, doubled, 64))
+            self.assert_counts((1, 0, 0, 0), replay(mesh, doubled, 64.01))
+
+    def test_jaw_flag_is_per_corner_before_roll_and_stretch(self):
+        import math
+        import numpy as np
+        with TemporaryDirectory() as directory:
+            mesh = Path(directory) / 'triangle.mesh.gz'
+            header = struct.pack('>iii', 2, 2, 3)
+            corners = b''.join(struct.pack('>i8xB3x', i, flag) for i, flag in [(0,2), (0,1), (1,0)])
+            def frame(z):
+                return struct.pack('>6h6x', 640, 1024, 640*z, 0, 0, 0)
+            mesh.write_bytes(gzip.compress(header + corners + bytes(8) + frame(11) + frame(12)))
+            pose = [0, 1, .2, 2, math.pi/2, math.pi/2, math.pi/2, 3] + [0]*6
+            result = _posed_triangles(mesh, pose)
+            np.testing.assert_allclose(result[0, :2], [[61.2,15.2,-12], [67.2,15.2,-10]], atol=1e-5)
 
 
 if __name__ == "__main__":

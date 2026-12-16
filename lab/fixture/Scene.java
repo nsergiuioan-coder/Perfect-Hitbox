@@ -27,6 +27,7 @@ import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.*;
 import net.neoforged.neoforge.common.NeoForge;
@@ -39,6 +40,7 @@ public class Scene {
     private final Map<UUID, Capture.Sample> samples = new HashMap<>();
     private boolean started, done;
     private volatile int ticks;
+    private MotionScene motion;
 
     public Scene() {
         NeoForge.EVENT_BUS.register(this);
@@ -109,7 +111,7 @@ public class Scene {
         public VertexConsumer setNormal(float x, float y, float z) { add(x); add(y); add(z); return this; }
     }
 
-    private void save(String label, Entity entity, Audit original, Audit forwarded) throws IOException {
+    void save(String label, Entity entity, Audit original, Audit forwarded) throws IOException {
         var sample = Objects.requireNonNull(samples.get(entity.getUUID()), label);
         var mesh = sample.surface().orElseThrow(() -> new IllegalStateException(label + " " + sample));
         Map<String, Object> meta = new LinkedHashMap<>();
@@ -186,12 +188,28 @@ public class Scene {
         probe("layer-cutout", cow);
     }
 
-    @SubscribeEvent public void frame(RenderFrameEvent.Post event) {
+    @SubscribeEvent public void prepare(RenderFrameEvent.Pre event) {
+        if (motion != null && !done) motion.prepare();
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST) public void frame(RenderFrameEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
+        if (motion != null && !done) {
+            try {
+                done = motion.record(this);
+            } catch (IOException error) {
+                throw new UncheckedIOException(error);
+            }
+            return;
+        }
         if (ticks < 120 || mc.level == null || done || mc.player == null || mc.getOverlay() != null) return;
         for (var entity : mc.level.entitiesForRendering()) if (entity instanceof CharybdisEntity boss) {
             Capture.Sample passive = samples.get(boss.getUUID());
             if (passive == null || passive.frame() != Capture.frame()) continue;
+            if (System.getProperty("motion") != null) {
+                motion = new MotionScene(mc, boss, System.getProperty("motion").split(","));
+                return;
+            }
             done = true;
             long time = mc.level.getGameTime();
             try {

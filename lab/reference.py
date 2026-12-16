@@ -43,8 +43,6 @@ def _pose_and_rays(rays: bytes):
 
 def _posed_triangles(mesh: Path, pose):
     frame_a, frame_b, blend, scale, yaw, roll, jaw, stretch, *origins = pose
-    if roll or jaw:
-        raise ValueError("Historical replay supports scans with zero roll and jaw")
     with gzip.open(mesh, "rb") as source:
         vertex_count, frame_count = struct.unpack(">2i", source.read(8))
         if vertex_count <= 0 or any(
@@ -58,8 +56,9 @@ def _posed_triangles(mesh: Path, pose):
             if corner_count < 0 or corner_count % 3:
                 raise ValueError("Expected complete triangles in each mesh group")
             corners = np.frombuffer(source.read(corner_count * 16), dtype=">i4")
-            groups.append(corners.reshape(corner_count, 4)[:, 0].reshape(-1, 3))
-        indices = np.concatenate(groups)
+            groups.append(corners.reshape(corner_count, 4))
+        corners = np.concatenate(groups)
+        indices = corners[:, 0]
         if not len(indices) or np.any((indices < 0) | (indices >= vertex_count)):
             raise ValueError("Invalid triangle indices")
 
@@ -71,13 +70,25 @@ def _posed_triangles(mesh: Path, pose):
             coordinates = np.frombuffer(source.read(vertex_count * 6), dtype=">i2")
             positions.append(coordinates.reshape(vertex_count, 3) / 640.0)
 
-    vertices = positions[0] * (1 - blend) + positions[1] * blend
+    vertices = (positions[0] * (1 - blend) + positions[1] * blend)[indices]
+    if jaw:
+        # The renderer uses Minecraft's 65536-sample sine table at the hinge.
+        phase = np.float32(jaw) * np.float32(10430.378)
+        s = np.sin(int(phase) * np.pi / 32768)
+        c = np.sin(int(phase + np.float32(16384)) * np.pi / 32768)
+        lower = (corners[:, 3] >> 24) == 2  # high byte before RGB, per corner
+        dy, dz = (vertices[lower, 1:] - [1.6, 10.2]).T
+        vertices[lower, 1] = 1.6 + c * dy - s * dz
+        vertices[lower, 2] = 10.2 + s * dy + c * dz
     vertices[:, 2] *= stretch
+    if roll:
+        c, s = np.cos(roll), np.sin(roll)
+        vertices[:, :2] = (vertices[:, :2] - [0, 6.6]) @ [[c, s], [-s, c]] + [0, 6.6]
     c, s = np.cos(yaw), np.sin(yaw)
     rotation = np.array(((c, 0, -s), (0, 1, 0), (s, 0, c)))
     entity, eye = np.asarray(origins).reshape(2, 3)
     vertices = vertices @ rotation * scale + (entity - eye)
-    return vertices[indices]
+    return vertices.reshape(-1, 3, 3)
 
 
 def _nearest_distances(triangles, directions, reach):
