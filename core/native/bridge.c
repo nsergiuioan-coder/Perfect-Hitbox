@@ -20,7 +20,7 @@ JNIEXPORT jboolean JNICALL Java_perfecthitbox_NativeGeometry_reduce(
     if (!xyz || !result || !supported() || (*env)->GetArrayLength(env,result) != 6) return JNI_FALSE;
     jsize n = (*env)->GetArrayLength(env,xyz);
     if (!valid(n, 65536)) return JNI_FALSE;
-    jdouble out[6];
+    jdouble out[6] = {0};
     jdouble *p = (*env)->GetPrimitiveArrayCritical(env,xyz,NULL);
     if (!p) return JNI_FALSE;
     bool ok = ph_bounds(p,n,out);
