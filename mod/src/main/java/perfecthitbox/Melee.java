@@ -47,6 +47,11 @@ public final class Melee {
     }
     public record Selection(Entity entity,double distance) {}
 
+    /** A part-only parent must never become an independent attack target. */
+    public static boolean canTargetBody(Mob mob) {
+        return mob.isPickable() && mob.isAttackable();
+    }
+
     private static double clip(Entity entity,Vec3 eye,Vec3 end) {
         var box=entity.getBoundingBox();
         if(box.contains(eye))return 0;
@@ -90,7 +95,8 @@ public final class Melee {
     }
     private static Selection candidate(ServerPlayer player,Entity entity,Vec3 eye,Vec3 direction,Vec3 end,double reach) {
         if(entity instanceof Mob mob) {
-            if(mob.isMultipartEntity())return parts(mob,eye,direction,reach);
+            boolean multipart=mob.isMultipartEntity();
+            if(multipart && !canTargetBody(mob))return parts(mob,eye,direction,reach);
             if(!mob.isPickable())return null;
             // Each normalized cell is constrained to +/-8 on each local axis.
             double width=mob.getBbWidth(),height=mob.getBbHeight();
@@ -98,7 +104,8 @@ public final class Melee {
             if(eye.distanceToSqr(mob.position())>extent*extent)return null;
             var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
             String name=id.toString();
-            var profile=PoseSync.get(id);
+            var profile=Variants.lookup(mob,PoseSync.get(id));
+            if(multipart && profile==null)return parts(mob,eye,direction,reach);
             if(profile!=null || PROFILES.contains(name)) {
                 Vec3 local=eye.subtract(mob.position());
                 var ray=new Ray(new Vec(local.x,local.y,local.z),
@@ -112,7 +119,15 @@ public final class Melee {
                 }
                 double t=profile!=null ? profile.distance(ray,width,height,mob.yBodyRot,head,mob.getXRot(),elapsed,first)
                     : PROFILES.distance(name,ray,width,height,mob.yBodyRot,head);
-                return t<=reach ? new Selection(mob,t) : null;
+                if(!(t<=reach))return null;
+                if(multipart){
+                    // A real part intersecting this ray owns the interaction.
+                    // Keep its ID and distance so wall, range and damage checks
+                    // are applied to that part, even if the body is nearer.
+                    var target=parts(mob,eye,direction,reach);
+                    if(target!=null)return target;
+                }
+                return new Selection(mob,t);
             }
         }
         if(!entity.isPickable())return null;

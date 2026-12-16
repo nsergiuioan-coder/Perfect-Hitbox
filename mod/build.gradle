@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.149'
 }
 group = 'perfecthitbox'
-version = '0.5.3'
+version = '0.5.5'
 base.archivesName = 'perfecthitbox'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 

@@ -26,13 +26,17 @@ public final class MotionCurves {
         public boolean equals(Object obj){return obj instanceof Key k && Arrays.equals(values,k.values);}
         public int hashCode(){return Arrays.hashCode(values);}
     }
+    public static final class OutsideBounds extends IOException {
+        private OutsideBounds(){super("Extent");}
+    }
     public static short[] quantize(Surface s,double width,double height) throws IOException {
         if(s.faceCount()<1 || s.faceCount()>PoseProfile.MAX_FACES || !(width>0 && height>0))throw new IOException("Invalid geometry");
         short[] packed=new short[9*s.faceCount()];
         int i=0;
         for(int p:s.indices())for(int k=0;k<3;k++){
             double a=s.xyz()[3*p+k]/(k==1?height:width);
-            if(!(Math.abs(a)<=8))throw new IOException("Extent");
+            if(!Double.isFinite(a))throw new IOException("Invalid coordinate");
+            if(Math.abs(a)>8)throw new OutsideBounds();
             packed[i++]=(short)Math.round(a*4095);
         }
         return packed;

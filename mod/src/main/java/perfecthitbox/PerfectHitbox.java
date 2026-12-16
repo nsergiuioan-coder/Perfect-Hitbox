@@ -17,6 +17,7 @@ public final class PerfectHitbox {
     public PerfectHitbox(IEventBus bus) {
         bus.addListener(PerfectHitbox::network);
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.register(PoseSync.class);
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.register(Variants.class);
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.register(Melee.class);
         Melee.profileCount();
     }

@@ -18,7 +18,7 @@ final class PoseRecorder {
     private int gap=2;
     private short[][][] sparse;
     private int angle=-2,tick;
-    private boolean moving,rotates=true,view,preserveSlots,rigid;
+    private boolean moving,rotates=true,view,preserveSlots,rigid,clip;
     private Surface neutral;
     private double width,height;
     private FaceBudget budget;
@@ -36,6 +36,7 @@ final class PoseRecorder {
 
     private short[] record(Minecraft mc,Mob mob) throws IOException {
         Surface surface=ClickGeometry.captureProfile(mc,mob,preserveSlots);
+        if(clip)surface=BoundedSurface.clip(surface,mob.getBbWidth(),mob.getBbHeight());
         if(neutral==null){
             neutral=surface;
             width=mob.getBbWidth();
@@ -59,6 +60,12 @@ final class PoseRecorder {
 
     boolean advance(Minecraft mc) throws IOException {
         try{return step(mc);}
+        catch(MotionCurves.OutsideBounds outside){
+            if(clip)throw outside;
+            clip=true;
+            restart();
+            return false;
+        }
         catch(ChangedTopology ex){
             if(angle>=9){sparse=null;ageDriven=false;return true;}
             if(preserveSlots){
@@ -68,11 +75,15 @@ final class PoseRecorder {
                 return true;
             }
             preserveSlots=true;
-            neutral=null;budget=null;current=null;
-            moving=view=false;rotates=true;
-            angle=-2;tick=0;
+            restart();
             return false;
         }
+    }
+    private void restart(){
+        neutral=null;budget=null;current=null;
+        moving=view=ageDriven=false;rotates=true;
+        ageError=relativeError=0;sparse=null;gap=2;
+        angle=-2;tick=0;
     }
     private boolean step(Minecraft mc) throws IOException {
         if(angle>=9)return calibrate(mc);

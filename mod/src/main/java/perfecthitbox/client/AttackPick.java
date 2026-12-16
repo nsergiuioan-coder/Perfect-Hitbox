@@ -51,8 +51,8 @@ public final class AttackPick {
             if(!(entity instanceof Mob mob))continue;
             if(mob.isMultipartEntity()){
                 var part=Melee.parts(mob,eye,look,latest.ray().reach());
-                if(part==null)continue;
-                entity=part.entity();
+                if(part!=null)entity=part.entity();
+                else if(!Melee.canTargetBody(mob))continue;
             }
             best=entry.hit().distance();
             selected=entity;

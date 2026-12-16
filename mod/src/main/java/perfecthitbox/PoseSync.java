@@ -43,6 +43,7 @@ public final class PoseSync {
         public Type<Response> type(){return TYPE;}
     }
     public static void register(PayloadRegistrar reg) {
+        Variants.register(reg);
         StreamCodec<RegistryFriendlyByteBuf,Request> request=StreamCodec.composite(
             ResourceLocation.STREAM_CODEC,Request::id,Request::new);
         StreamCodec<RegistryFriendlyByteBuf,Response> response=StreamCodec.composite(
@@ -52,19 +53,20 @@ public final class PoseSync {
             if(ctx.player() instanceof ServerPlayer p)accept(p,msg);
         });
     }
-    private static Path file(ResourceLocation id) {
+    static Path file(ResourceLocation id) {
         String version=ModList.get().getModContainerById(id.getNamespace())
             .map(c->c.getModInfo().getVersion().toString()).orElse("unknown");
         String key=id+"@"+version;
         return directory.resolve(UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8))+".ph");
     }
     private static void clear(){
-        sessions.clear();types.clear();poses.clear();faces=units=0;
+        sessions.clear();types.clear();poses.clear();faces=units=0;Variants.clear();
     }
     @SubscribeEvent public static void stop(ServerStoppedEvent event){clear();}
     @SubscribeEvent public static void start(ServerStartedEvent event){
         clear();
         directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v5");
+        Variants.start(directory.resolve("variants-v1"));
         for(var type:BuiltInRegistries.ENTITY_TYPE) {
             if(!DefaultAttributes.hasSupplier(type))continue;
             var id=BuiltInRegistries.ENTITY_TYPE.getKey(type);
@@ -81,7 +83,9 @@ public final class PoseSync {
     }
     public static int size(){return poses.size();}
     static PoseProfile get(ResourceLocation id){return poses.get(id);}
-    private static boolean authorized(ServerPlayer player) {
+    static int availableFaces(){return MAX_FACES-faces;}
+    static int availableUnits(){return 24000000-units;}
+    static boolean authorized(ServerPlayer player) {
         var server=player.serverLevel().getServer();
         return server.isSingleplayerOwner(player.getGameProfile()) || player.hasPermissions(4);
     }
@@ -102,6 +106,7 @@ public final class PoseSync {
         var profile=PoseProfile.read(bytes);
         if(faces+profile.faces()>MAX_FACES || units+profile.cost()>24000000)throw new IOException("Automatic profile budget exhausted");
         poses.put(id,profile);faces+=profile.faces();units+=profile.cost();
+        Variants.trim();
     }
     private static void accept(ServerPlayer player,Response msg) {
         if(!authorized(player))return;
