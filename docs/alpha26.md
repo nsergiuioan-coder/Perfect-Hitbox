@@ -52,11 +52,20 @@ In singleplayer tutti gli 8 colpi mirati al corpo hanno causato danni e gli 8 ne
 
 ## Prestazioni
 
-Sono stati misurati Guardian in moto continuo, senza F3+B, con portata 16, 5 secondi di riscaldamento e 8 secondi di misura. La prova con la mod abilita la sincronizzazione visiva. Gli FPS derivano dai tempi di tutti i frame.
+Sono stati misurati Guardian in moto continuo, senza F3+B, con portata 16, 5 secondi di riscaldamento e 8 secondi di misura per scena. La prova con la mod abilita la sincronizzazione visiva. Gli FPS derivano dai tempi di tutti i frame.
 
-FPS_TABLE
+| Build e ordine | Guardian sincronizzati | FPS senza | FPS con | Perdita | TPS con |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Intermedia, con e senza | 32/32 | 650,7 | 800,8 | -23,06% | 20,00 |
+| Intermedia, con e senza | 100/100 | 590,7 | 363,7 | 38,43% | 20,01 |
+| Intermedia, senza e con | 32/32 | 1578,7 | 1830,6 | -15,96% | 20,01 |
+| Intermedia, senza e con | 100/100 | 913,8 | 858,3 | 6,07% | 20,00 |
+| Consegnata, senza e con | 32/32 | 1602,8 | 926,9 | 42,17% | 20,01 |
+| Consegnata, senza e con | 99/100 | 886,4 | 496,3 | 44,01% | 20,04 |
+| Consegnata, con e senza | 32/32 | 1637,5 | 1527,7 | 6,71% | 20,00 |
+| Consegnata, con e senza | 100/100 | 878,9 | 772,5 | 12,11% | 20,01 |
 
-Le prime due coppie, `rotation26` e `reverse26`, precedono la correzione del timer e usano il JAR intermedio con hash iniziale `fd46cc0ad9c6`, lo stesso di `adaptive26` e `final26`. L'ultima coppia riguarda il JAR consegnato. La forte variabilità anche senza mod impedisce di attribuire i guadagni osservati a una singola ottimizzazione.
+Le prime due coppie, `rotation26` e `reverse26`, precedono la correzione del timer e usano il JAR intermedio con hash iniziale `fd46cc0ad9c6`, lo stesso di `adaptive26` e `final26`. Le ultime due coppie riguardano il JAR consegnato. In `fps26` solo 99 Guardian su 100 avevano la sincronizzazione attiva. La tabella riporta la misura per trasparenza e il verificatore la contrassegna come incompleta. Nella replica `confirm26` si sono attivate tutte le sessioni. La forte variabilità anche senza mod impedisce di attribuire i guadagni osservati a una singola ottimizzazione.
 
 ## Riproduzione
 
@@ -67,6 +76,6 @@ Per le prove in gioco usare i prerequisiti di `lab/multiplayer/README.md`, sempr
 1. Con `poses-v14` eseguire `synced.py --continuous --control --visual-sync --visual-noise --manifest import26.txt --import-list missing26.txt`. Sovrascrivere in una copia della cache gli undici file con quelli generati in `imported`.
 2. Con la copia eseguire lo stesso comando senza `--import-list missing26.txt` per `same26`, aggiungere `--dispatcher` per `restart26`. Per `all26` usare `continuous32020.txt` senza dispatcher. Per `isolated26` usare `isolated25.txt` con `--dispatcher --near-origin --solo`.
 3. Con la cache originale seguire `lab/multiplayer/INTEGRATED.md` per il singleplayer e `GUARD.md` per `guard.py --live`. Per il combattimento usare `run.py accuracy --visual-sync --type minecraft:guardian --delays 0,150 --reaches 3,12,16,20 --gap --static --travel 1.65 --audit-visual --transitions <transitions-v1>`.
-4. Per gli FPS usare `run.py perf --visual-sync --guardians --scenes 32,100 --warm 5 --seconds 8 --reach 16 --order off,on` senza altri giochi in esecuzione.
+4. Per gli FPS usare `run.py perf --visual-sync --guardians --scenes 32,100 --warm 5 --seconds 8 --reach 16 --order off,on` senza altri giochi in esecuzione. Ripetere con `--order on,off` per la replica.
 
 Per le misure precedenti consultare il [rapporto della alpha.25](alpha25.md).

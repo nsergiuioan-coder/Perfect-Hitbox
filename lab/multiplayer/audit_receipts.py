@@ -23,11 +23,34 @@ def grid(folder, digest, expected):
                 errors=sum(r["corrected"] for r in audit["byType"].values()))
 
 
+def series(folder):
+    # Preserve the strict audit for comparable runs. Keep incomplete runs
+    # visible in the report, separate from validated full-activation pairs.
+    counts=[int((folder/"on"/f"dynamic{i}").read_text()) for i in range(2)]
+    if counts==[32,100]:
+        return dict(performance(folder),complete=True)
+    setup=read(folder/"setup.json")
+    require(setup["scenes"]==["32","100"] and setup["guardians"] and
+            setup["visual_sync"] and not setup["debug"],"Unexpected partial setup")
+    result=dict(testedBuild=setup["sha256"],complete=False)
+    for i,k in enumerate(setup["scenes"]):
+        require(0<=counts[i]<=int(k),"Invalid activation count")
+        record=dict(pulseSessions=counts[i])
+        for arm in ("off","on"):
+            samples=list(map(int,(folder/arm/f"frames{i}.csv").read_text().splitlines()[1:]))
+            require(min(samples)>0 and sum(samples)>=setup["seconds"]*1e9,"Truncated run")
+            record[arm]=len(samples)*1e9/sum(samples)
+        record["lossPercent"]=100*(1-record["on"]/record["off"])
+        result[k]=record
+    return result
+
+
 def verify(root):
     root=Path(root)
     jar=root/"perfecthitbox-0.6.0-alpha.26.jar"
     digest=sha(jar)
     require((root/"SHA256.txt").read_text().split()==[digest,jar.name],"Wrong product")
+    prior="fd46cc0ad9c6a2db3b391a9ef1ce48df828c1c5a4daeed246e4df4085d43d7f9"
     tests=read(root/"tests.json")
     require(all(int(s[k])==0 for s in tests for k in ("failures","errors","skipped")), "Core tests")
     data=dict(sha=digest,core=sum(int(s["tests"]) for s in tests))
@@ -36,7 +59,7 @@ def verify(root):
     for label in ("adaptive26","clock26"):
         base=root/label
         build=read(base/"setup.json")["sha"]
-        require((build==digest)==(label=="clock26"),"Wrong build for import test")
+        require(build==(digest if label=="clock26" else prior),"Wrong build for import test")
         regenerated=profiles(base/"imported")
         require(set(regenerated)==set(read(base/"omitted.json"))==set((root/"missing26.txt").read_text().split())
                 and len(regenerated)==11 and set(regenerated)<=set(cache),"Missing generated profiles")
@@ -61,21 +84,23 @@ def verify(root):
     for label in ("final26","combat26"):
         folder=root/label
         setup=read(folder/"configuration.json")
-        require((setup["sha"]==digest)==(label=="combat26") and setup["visual"] and setup["travel"]==1.65,
+        require(setup["sha"]==(digest if label=="combat26" else prior) and setup["visual"] and setup["travel"]==1.65,
                 "Combat setup")
         require(read(folder/"profiles.json")==cache and
                 read(folder/"transitions.json")==profiles(root/"transitions-v1"),"Combat caches")
         data[label]=combat(folder)
         data[label]["sha"]=setup["sha"]
-    for label in ("rotation26","reverse26","fps26"):
+    for label in ("rotation26","reverse26","fps26","confirm26"):
         folder=root/label
-        stats=performance(folder)
-        require((stats["testedBuild"]==digest)==(label=="fps26"),"Performance setup")
+        stats=series(folder)
+        require(stats["testedBuild"]==(digest if label in ("fps26","confirm26") else prior),"Performance setup")
         for i,k in enumerate(("32","100")):
             calls,hits=map(int,(folder/"on"/f"rotations{i}").read_text().split(","))
             require(0<hits<=calls,"Rotation reuse")
             stats[k]["rotationsReused"]=hits
         data[label]=stats
+    require(not data["fps26"]["complete"] and data["fps26"]["100"]["pulseSessions"]==99,
+            "The incomplete pair must remain separate")
     single=root/"integrated26"
     require(read(single/"cache.json")==cache, "Integrated cache")
     for mode,n in (("probes",16),("vanilla",200),("pack",232)):
