@@ -12,7 +12,7 @@ public final class PoseProfile {
     private final BodyRotation body;
     private final double extent;
     private final boolean rotates,view,initialAngles;
-    private final int scaleField;
+    private final int scaleField,yawSpan;
     private static final int VISUAL_HEADER=0x50485631;
     private final java.util.BitSet unstable;
     private final boolean doubled;
@@ -33,9 +33,10 @@ public final class PoseProfile {
         this(curves,rotates,view,scaleField,null);
     }
     private PoseProfile(MotionCurves curves,boolean rotates,boolean view,int scaleField,BodyRotation body) {
-        this(curves,rotates,view,scaleField,body,null,false,null,null);
+        this(curves,rotates,view,scaleField,body,null,false,null,null,false);
     }
-    private PoseProfile(MotionCurves curves,boolean rotates,boolean view,int scaleField,BodyRotation body,IdMotion idMotion,boolean initialAngles,LocalYaw localYaw,java.util.BitSet unstable) {
+    private PoseProfile(MotionCurves curves,boolean rotates,boolean view,int scaleField,BodyRotation body,IdMotion idMotion,boolean initialAngles,LocalYaw localYaw,java.util.BitSet unstable,boolean seated) {
+        this.yawSpan=seated?RiderPose.MAX_YAW:45;
         this.unstable=unstable;
         this.localYaw=localYaw;
         this.initialAngles=initialAngles;
@@ -134,6 +135,9 @@ public final class PoseProfile {
                 .putShort((short)mask.length).put(mask).put(data).array();
     }
     public static PoseProfile read(byte[] data) throws IOException {
+        return read(data,false);
+    }
+    static PoseProfile read(byte[] data,boolean seated) throws IOException {
         if(data.length>MAX_BYTES)throw new IOException("Payload size");
         int field=-1,offset=0;
         boolean initial=data.length>=4 && java.nio.ByteBuffer.wrap(data).getInt()==INITIAL_HEADER;
@@ -182,7 +186,7 @@ public final class PoseProfile {
             LocalYaw yaw=yawLength==0?null:LocalYaw.read(data,yawLength,n);
             if(unstable!=null && (!rotates || view || curves.step!=0 && !curves.ageDriven ||
                     unstable.length()>n*3 || unstable.cardinality()>(curves.step==0?n*9/5:n*3/2)))throw new IOException("Invalid visual base");
-            return new PoseProfile(curves,rotates,view,field,null,motion,initial,yaw,unstable);
+            return new PoseProfile(curves,rotates,view,field,null,motion,initial,yaw,unstable,seated);
         }
     }
     public int cost(){return body==null?curves.cost()+(localYaw==null?0:localYaw.cost()):body.cost();}
@@ -281,7 +285,7 @@ public final class PoseProfile {
             return cached.mesh;
         int size=curves.slots[0].length;
         double[] xyz=new double[size];
-        double[] hx=weights(head,45),vy=weights(pitch,35);
+        double[] hx=weights(head,yawSpan),vy=weights(pitch,35);
         int stride=Math.max(1,curves.step);
         int frame=(int)t/stride;
         short[] path=curves.paths[frame];

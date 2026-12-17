@@ -38,11 +38,7 @@ abstract class EntityRenderMixin {
         MultiBufferSource target=perfecthitbox$target(buffers,entity,partial,stack,renderer,after,session==null);
         if(session==null)return target;
         var aligned=new AlignedBuffer(target,(net.minecraft.world.entity.Mob)entity,partial,stack.last().pose(),session);
-        var publish=after.get();
-        after.set(()->{
-            aligned.finish();
-            if(publish!=null)publish.run();
-        });
+        after.set(aligned.publishing(after.get()));
         return aligned;
     }
 
@@ -71,6 +67,14 @@ abstract class EntityRenderMixin {
     private void perfecthitbox$after(CallbackInfo info,@Share("after") LocalRef<Runnable> after){
         Runnable finish=after.get();
         if(finish!=null)finish.run();
+    }
+
+    // A renderer exception bypasses the normal return hook. Discard the
+    // unfinished observation while preserving Minecraft's own crash report.
+    @Inject(method="render",require=0,at=@At(value="INVOKE",target=
+        "Lnet/minecraft/CrashReport;forThrowable(Ljava/lang/Throwable;Ljava/lang/String;)Lnet/minecraft/CrashReport;"))
+    private void perfecthitbox$aborted(CallbackInfo info,@Share("after") LocalRef<Runnable> after){
+        if(after.get() instanceof AlignedBuffer aligned)aligned.abort();
     }
 
     @Inject(method="renderHitbox",at=@At("HEAD"),cancellable=true)

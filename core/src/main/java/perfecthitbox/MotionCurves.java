@@ -18,6 +18,7 @@ public final class MotionCurves {
     final short[][] slots;
     final double extent;
     final int[] staticValues;
+    private final int retainedSlots;
     MotionCurves(int start,int period,int step,int count,short[][] paths,short[][] slots,int bound,double scale,boolean ageDriven,byte[][] schedule) {
         this(start,period,step,count,paths,slots,bound,scale,ageDriven,schedule,null);
     }
@@ -27,7 +28,21 @@ public final class MotionCurves {
         this.ageDriven=ageDriven;
         this.schedule=schedule;
         this.start=start;this.period=period;this.step=step;this.count=count;
-        this.paths=paths;this.slots=slots;this.scale=scale;this.extent=bound/scale;
+        this.paths=paths;this.slots=slots.clone();this.scale=scale;this.extent=bound/scale;
+        // The nine immutable angular tables often repeat for models with
+        // limited head motion. Share only byte-for-byte identical rows inside
+        // this decoded profile. Keep the time series and wire limits intact.
+        int retained=0;
+        outer:for(int i=0;i<this.slots.length;i++){
+            for(int j=0;j<i;j++){
+                if(Arrays.equals(this.slots[i],this.slots[j])){
+                    this.slots[i]=this.slots[j];
+                    continue outer;
+                }
+            }
+            retained+=this.slots[i].length;
+        }
+        retainedSlots=retained;
     }
     private record Key(short[] values) {
         public boolean equals(Object obj){return obj instanceof Key k && Arrays.equals(values,k.values);}
@@ -380,5 +395,5 @@ public final class MotionCurves {
         }
         return Math.min(tick,TICKS-1);
     }
-    int cost(){return (staticValues==null?0:2*staticValues.length)+paths.length*paths[0].length+slots.length*slots[0].length;}
+    int cost(){return (staticValues==null?0:2*staticValues.length)+paths.length*paths[0].length+retainedSlots;}
 }

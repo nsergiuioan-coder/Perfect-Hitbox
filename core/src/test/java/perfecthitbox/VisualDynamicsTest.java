@@ -43,6 +43,30 @@ class VisualDynamicsTest {
         assertNull(dynamics.frame(src,target));
     }
 
+    private static PoseProfile startup(double amplitude,boolean damped)throws Exception{
+        var frames=new short[9][MotionCurves.TICKS][];
+        for(int i=0;i<MotionCurves.TICKS;i++){
+            for(int j=0;j<9;j++){
+                double offset=(j==4?.1:amplitude)*(damped?1./(i+1):(i%2));
+                frames[j][i]=MotionCurves.quantize(draw(offset),1,1);
+            }
+        }
+        return PoseProfile.read(MotionCurves.encode(frames,true,12,0,false,true,null));
+    }
+
+    @Test void timedStartupRequiresDampingAndAngularResponse()throws Exception{
+        assertNull(startup(.1,true).dynamics());
+        assertNull(startup(.4,false).dynamics());
+        var profile=startup(.4,true);
+        assertTrue(profile.followsAge());
+        var dynamics=profile.dynamics();
+        assertNotNull(dynamics);
+        var xyz=profile.reference(1,1,30,20,7).xyz();
+        var copy=xyz.clone();
+        dynamics.pitch(xyz,1,1,30,20);
+        assertArrayEquals(copy,xyz);
+    }
+
     @Test void visualPayloadExcludesAlternatesAndOtherSelectors()throws Exception{
         var base=trajectory(true);
         var alt=trajectory(false);

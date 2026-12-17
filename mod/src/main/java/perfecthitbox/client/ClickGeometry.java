@@ -47,16 +47,21 @@ public final class ClickGeometry implements MultiBufferSource {
     // a fixed clock. Live variants, transition sampling and normal draws keep
     // the actual timer, even when the recorder yields between frames.
     private static volatile Thread recordingThread;
+    private static Mob seatedPrototype;
+    public static boolean recordingSeat(net.minecraft.world.entity.LivingEntity subject){
+        return recordingPrototype() && seatedPrototype==subject;
+    }
     public static boolean recordingPrototype(){
         return recordingThread==Thread.currentThread();
     }
 
-    static Surface captureDetached(Minecraft mc,Mob mob,boolean preserveSlots) {
+    static Surface captureDetached(Minecraft mc,Mob mob,boolean preserveSlots,boolean seated) {
         if(!mc.isSameThread() || sampling || recordingThread!=null || mob.isAddedToLevel())
             throw new IllegalStateException("Expected a detached prototype");
+        seatedPrototype=seated?mob:null;
         recordingThread=Thread.currentThread();
         try{return captureProfile(mc,mob,preserveSlots,null);}
-        finally{recordingThread=null;}
+        finally{recordingThread=null;seatedPrototype=null;}
     }
 
     static Surface captureProfile(Minecraft mc,Mob mob,boolean preserveSlots) {
@@ -76,8 +81,10 @@ public final class ClickGeometry implements MultiBufferSource {
             buffers.export=new Assembler.Batch(null,preserveSlots);
             buffers.begin(mc);
             var aligned=session==null?null:new AlignedBuffer(buffers,mob,1,stack.last().pose(),session);
-            renderer.render(mob,mob.getYRot(),1,stack,aligned==null?buffers:aligned,dispatcher.getPackedLightCoords(mob,1));
-            if(aligned!=null)aligned.finish();
+            try{
+                renderer.render(mob,mob.getYRot(),1,stack,aligned==null?buffers:aligned,dispatcher.getPackedLightCoords(mob,1));
+                if(aligned!=null)aligned.finish();
+            }finally{if(aligned!=null)aligned.abort();}
             if(!stack.clear() || buffers.unsupported)throw new IllegalArgumentException("Unsupported model pass");
             if(buffers.invalid)throw new InvalidMesh();
             return buffers.export.finish();
@@ -122,8 +129,10 @@ public final class ClickGeometry implements MultiBufferSource {
             // Use the renderer itself, excluding dispatcher shadows, debug boxes
             // and fire. Never publish this temporary pass as a displayed pose.
             var aligned=session==null?null:new AlignedBuffer(buffers,mob,1,stack.last().pose(),session);
-            renderer.render(mob,mob.getYRot(),1,stack,aligned==null?buffers:aligned,dispatcher.getPackedLightCoords(mob,1));
-            if(aligned!=null)aligned.finish();
+            try{
+                renderer.render(mob,mob.getYRot(),1,stack,aligned==null?buffers:aligned,dispatcher.getPackedLightCoords(mob,1));
+                if(aligned!=null)aligned.finish();
+            }finally{if(aligned!=null)aligned.abort();}
             Hit hit=buffers.stream.hit();
             if (!stack.clear() || buffers.unsupported || buffers.stream.faces()==0)
                 return new AttackPick.Entry(id,AttackPick.Source.UNAVAILABLE,null);

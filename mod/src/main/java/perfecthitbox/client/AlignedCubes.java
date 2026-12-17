@@ -44,6 +44,7 @@ final class AlignedCubes {
 
     PoseStack.Pose part(ModelPart part,PoseStack.Pose pose){return pulse.part(part,pose);}
     boolean placed(ModelPart part,PoseStack parent){return pulse.placed(part,parent);}
+    boolean pushed(ModelPart part,PoseStack stack){return pulse.pushed(part,stack);}
 
     boolean begin(){
         if(busy)return false;
@@ -74,6 +75,7 @@ final class AlignedCubes {
         boolean use=false;
         try{
             if(fast){
+                pulse.release();
                 if(pulse.complete() && session!=null)directHits++;
                 else {
                     // A renderer altered a previously static hierarchy. Never
@@ -91,17 +93,25 @@ final class AlignedCubes {
                 if(use && e.translate)e.pose.pose().setTranslation(e.tx,e.ty,e.tz);
                 e.cube.compile(use && e.corrected!=null?e.corrected:e.pose,sink,e.light,e.overlay,e.color);
             }
-        }finally{
-            for(int i=0;i<count;i++){
-                var e=entries.get(i);
-                e.pose=e.corrected=null;
-                e.cube=null;
-                if(!scanned)e.shape=null;
-            }
-            busy=false;
-            fast=false;
-            root=null;
+        }finally{clearBatch();}
+    }
+
+    void abort(){
+        try{
+            if(fast)pulse.release();
+        }finally{clearBatch();}
+    }
+
+    private void clearBatch(){
+        for(int i=0;i<count;i++){
+            var e=entries.get(i);
+            e.pose=e.corrected=null;
+            e.cube=null;
+            if(!scanned)e.shape=null;
         }
+        busy=false;
+        fast=false;
+        root=null;
     }
 
     private boolean prepare(VisualSession session,float ox,float oy,float oz,double yaw,float partial){

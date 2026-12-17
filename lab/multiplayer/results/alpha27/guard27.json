@@ -1,0 +1,19 @@
+{
+  "mode": "live",
+  "cases": 9,
+  "attempts": 45,
+  "unwitnessed": [
+    "positive",
+    "wall",
+    "closer",
+    "turnAway",
+    "invisible",
+    "reachReduced",
+    "shortTeleport",
+    "duplicate",
+    "repeatPositive"
+  ],
+  "witnessed_failures": [],
+  "unexpected_hits": [],
+  "passed": 0
+}

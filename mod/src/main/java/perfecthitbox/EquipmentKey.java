@@ -14,10 +14,16 @@ public final class EquipmentKey {
         for(int i=0;i<s.length();i++)hash=step(hash,s.charAt(i));
         return step(hash,0);
     }
-    public static long of(Mob mob){
+    public static long of(Mob mob){return of(mob,false);}
+    // A profile recorded with only the held items can still describe the
+    // arm pose when extra layers, e.g. headgear, are present. Never discard
+    // an item from either hand or change handedness to manufacture a match.
+    static long hands(Mob mob){return of(mob,true);}
+    private static long of(Mob mob,boolean handsOnly){
         long hash=0xcbf29ce484222325L;
         boolean any=false;
         for(var slot:SLOTS){
+            if(handsOnly && slot.getType()!=EquipmentSlot.Type.HAND)continue;
             var stack=mob.getItemBySlot(slot);
             if(stack.isEmpty())continue;
             var id=BuiltInRegistries.ITEM.getKey(stack.getItem());

@@ -40,6 +40,7 @@ public final class VisualSession {
         return cubes;
     }
     boolean dynamic(){return profile.dynamics()!=null;}
+    boolean segmented(){return dynamic() && profile.followsAge();}
     boolean repeatedBody(){return profile.repeatedBody();}
     boolean accepts(int corners){return dynamic()?profile.dynamics().accepts(corners):profile.visualCopies(corners)>0;}
     boolean translationOnly(){return pulse.active();}

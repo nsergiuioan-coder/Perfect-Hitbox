@@ -152,6 +152,13 @@ public class PerfClient {
                     var eligible=type.getDeclaredField("eligibleLeaves");
                     cached.setAccessible(true);eligible.setAccessible(true);
                     signal("rotations"+stage,cached.getLong(null)+","+eligible.getLong(null));
+                    var scratch=new java.util.ArrayList<String>();
+                    for(String key:new String[]{"reusedPushes","refreshes","basisChanges","refreshRejects","motionRejects"}){
+                        var metric=type.getDeclaredField(key);
+                        metric.setAccessible(true);
+                        scratch.add(Long.toString(metric.getLong(null)));
+                    }
+                    signal("scratch"+stage,String.join(",",scratch));
                 }catch(NoSuchFieldException previous){/* Pre-cache build. */}
                 signal("dynamic"+stage,Integer.toString(running));
                 signal("aligned"+stage,Integer.toString(active));

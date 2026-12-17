@@ -4,10 +4,12 @@ from pathlib import Path
 from zipfile import ZipFile
 from collections import Counter
 from launch import Launch, HERE
+from run import cache_generation, generation_option
 from hidden import hidden
 
 cli=argparse.ArgumentParser(description=__doc__)
 cli.add_argument("--hidden",action="store_true",required=True)
+cli.add_argument("--equipment",type=Path,help="JSON mapping zero-based case index to a server sample path or {id,spawnNbt}. Only HandItems, ArmorItems and optional LeftHanded are copied after COMMAND.")
 for key in ("jar","mods","cache","out","launch"):
     cli.add_argument("--"+key,type=Path,required=True)
 cli.add_argument("--runtime-log",type=Path)
@@ -23,8 +25,8 @@ visual.add_argument("--visual-sync",action="store_true",help="Enable visual sync
 visual.add_argument("--visual-client-only",action="store_true",help="Enable visual synchronization only in the client JVM")
 visual.add_argument("--visual-server-only",action="store_true",help="Enable visual synchronization only in the server JVM")
 cli.add_argument("--visual-noise",action="store_true",help="Repeat each original draw to measure renderer drift in a visual mode")
-cli.add_argument("--import-list",type=Path,help="Files to omit and rebuild via temporary localhost DevPlayer operator (v14)")
-cli.add_argument("--generation",choices=("6","7","8","9","10","11","12","13","14"),help="Cache generation for raw profiles, e.g. --generation 14")
+cli.add_argument("--import-list",type=Path,help="Files to omit and rebuild via temporary localhost DevPlayer operator")
+generation_option(cli)
 cli.add_argument("--seed",type=int,default=424242)
 cli.add_argument("--settle",type=int,default=0,choices=range(7),help="Allow initial entity ticks before freezing")
 cli.add_argument("--check",action="store_true")
@@ -50,14 +52,36 @@ else:
         "goblins_tyranny:bard","mowziesmobs:naga","upgrade_aquatic:flare","upgrade_aquatic:thrasher"]
 
 if not 1<=len(ids)<=500:cli.error("Need 1 to 500 IDs")
-generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9","poses-v10","poses-v11","poses-v12","poses-v13","poses-v14") else "poses-v14"
-if a.generation:generation="poses-v"+a.generation
+with ZipFile(a.jar) as jar:generation=cache_generation(a,jar)
 inputs={generation:a.cache.resolve(strict=True)}
 counts={k:len(list(v.glob("*.ph"))) for k,v in inputs.items()}
 if not counts[generation]:cli.error("Use a cache containing .ph files")
 seed=a.seed
 finalize=True
 print("Synced TCP",digest,len(ids),"cases",len(deps),"dependencies",counts,flush=True)
+equipment={}
+equipment_nbt={}
+if a.equipment:
+    if not finalize:cli.error("--equipment requires COMMAND spawn finalization")
+    requests=json.loads(a.equipment.read_text(encoding="utf-8-sig"))
+    if not isinstance(requests,dict) or not requests:cli.error("Expected a non-empty equipment manifest by index")
+    for key,entry in requests.items():
+        if not key.isdecimal() or key!=str(int(key)) or int(key)>=len(ids):
+            cli.error(f"Invalid equipment case index {key!r}")
+        source={}
+        if isinstance(entry,str):
+            path=a.equipment.parent/entry
+            data=path.read_bytes()
+            entry=json.loads(data.decode("utf-8-sig"))
+            source={"sample":path.name,"sha256":hashlib.sha256(data).hexdigest()}
+        if not isinstance(entry,dict) or entry.get("id")!=ids[int(key)]:
+            cli.error(f"Equipment source must match {ids[int(key)]} at index {key}")
+        nbt=entry.get("spawnNbt")
+        if not isinstance(nbt,str) or not any(name in nbt for name in ("HandItems","ArmorItems")):
+            cli.error(f"Missing equipment in spawnNbt at index {key}")
+        equipment_nbt[key]=nbt
+        equipment[key]={"id":entry["id"],**source,"sourceIndex":entry.get("index")}
+    print("Equipment overrides after COMMAND",equipment,flush=True)
 if a.continuous:print("Continuous render cadence, simulated ticks 1..42",flush=True)
 if a.check:raise SystemExit(0)
 
@@ -77,6 +101,8 @@ def report(origin):
             server=read(out/"samples"/f"server{index}.json")
             row["finalize"]=server.get("finalize","")
             if server.get("error"):raise ValueError(server["error"])
+            if str(index) in equipment and not server.get("equipmentReplay"):
+                raise ValueError("Missing server equipment confirmation")
             client=read(out/"samples"/f"client{index}.json")
             if client.get("error"):raise ValueError(client["error"])
             if server["id"]!=name or client["id"]!=name or server["spawn"]["uuid"]!=client["received"]["uuid"]:
@@ -144,6 +170,7 @@ compound=tag(10,"")+tag(3,"DataVersion")+i(3955)+listing("size",3,[i(5),i(4),i(5
 out.mkdir(parents=True,exist_ok=False)
 (out/"samples").mkdir()
 save(out/"setup.json",dict(version=product.name,sha=digest,seed=seed,ids=ids,finalize=finalize,expand=a.expand,settle=a.settle,
+    **({"equipment":equipment} if equipment else {}),
     **({"continuous":True} if a.continuous else {}),
     **({"control":True} if a.control else {}),
     **({"dispatcher":a.dispatcher,"visualClient":visualClient,"visualServer":visualServer,"visualNoise":a.visual_noise} if measureVisual else {}),
@@ -182,6 +209,7 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
         for profile in source.glob("*.ph"):
             if key!=generation or profile.name not in missing:shutil.copy(profile,dst)
     (p/"ids").write_text("\n".join(ids))
+    for index,nbt in equipment_nbt.items():(p/("equipment"+index)).write_text(nbt,encoding="utf-8")
     (game/"server.properties").write_text("server-ip=127.0.0.1\nserver-port=0\n")
     (client/"options.txt").write_text("version:3465\nrenderDistance:4\nmaxFps:60\nfullscreen:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\ntutorialStep:none\nonboardAccessibility:false\nskipMultiplayerWarning:true\n")
     with socket.socket() as sock:
@@ -191,6 +219,7 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
     if a.solo:common["lab.solo"]="true"
     if a.control:common["lab.control"]="true"
     if a.near_origin:common["lab.nearOrigin"]="true"
+    common["lab.generation"]=generation
     if missing:common["lab.import"]="true"
     servercmd=launch.command(p,{**common,"lab.expand":str(a.expand).lower(),"neoforge.gameTestServer":"true",
         "neoforge.enabledGameTestNamespaces":"phlab"},True)
@@ -217,13 +246,19 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
         if missing:
             (out/"imported").mkdir(exist_ok=True)
             for name in missing:
-                file=game/"config/perfecthitbox/poses-v14"/name
+                file=game/"config/perfecthitbox"/generation/name
                 if file.exists():shutil.copy(file,out/"imported")
         for path in p.glob("mesh*.bin"):shutil.copy(path,out/"samples")
         print("Logs and diagnostics",out,flush=True)
         origin=read(p/"origin") if (p/"origin").exists() else None
         setup=read(out/"setup.json")
         setup["gridCenter"]=origin
+        for key,entry in setup.get("equipment",{}).items():
+            path=out/"samples"/f"server{key}.json"
+            sample=read(path) if path.exists() else {}
+            entry["spawnNbt"]=sample.get("equipmentReplay")
+            entry["applied"]="equipped" in sample
+            entry["spawned"]="spawn" in sample
         save(out/"setup.json",setup)
         if a.near_origin and origin is not None and origin[::2]!=[0.5,0.5]:
             raise RuntimeError("Incorrect near-origin grid center")

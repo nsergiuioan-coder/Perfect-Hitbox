@@ -19,14 +19,24 @@ import perfecthitbox.Surface;
 import perfecthitbox.Vec;
 import perfecthitbox.VisualAlignment;
 
-/** One buffered body pass. No vertex is forwarded until all adjusted
- * coordinates and normals are known to be valid. Other passes use the
- * renderer's original buffers, including any diagnostic wrappers. */
-public final class AlignedBuffer implements MultiBufferSource {
+/** Buffer a body before changing positions and normals. A settling model may
+ * use multiple textures in a contiguous body draw. Keep those draw boundaries
+ * even though registration needs their combined ordered vertices. */
+public final class AlignedBuffer implements MultiBufferSource,Runnable {
+    private Runnable publish;
+
+    public Runnable publishing(Runnable next){publish=next;return this;}
+
+    @Override public void run(){
+        Runnable next=publish;
+        publish=null;
+        finish();
+        if(next!=null)next.run();
+    }
     private final MultiBufferSource delegate;
     private final VisualSession session;
     private final float partial,ox,oy,oz;
-    private final double yaw,c,s;
+    private final double yaw;
     private Pass pass;
     private RenderType selected;
     private boolean closed;
@@ -40,9 +50,7 @@ public final class AlignedBuffer implements MultiBufferSource {
         this.partial=partial;
         ox=pose.m30();oy=pose.m31();oz=pose.m32();
         yaw=Mth.rotLerp(partial,mob.yBodyRotO,mob.yBodyRot);
-        c=Math.cos(Math.toRadians(yaw));
-        s=Math.sin(Math.toRadians(yaw));
-        closed=session==null || !Double.isFinite(c+s+ox+oy+oz) || !(partial>=0 && partial<=1);
+        closed=session==null || !Double.isFinite(yaw+ox+oy+oz) || !(partial>=0 && partial<=1);
     }
 
     @Override public VertexConsumer getBuffer(RenderType type){
@@ -50,16 +58,27 @@ public final class AlignedBuffer implements MultiBufferSource {
     }
 
     private VertexConsumer buffer(MultiBufferSource target,RenderType type,boolean layer){
-        if(pass!=null && type==selected)return pass;
-        if(pass!=null)finish();
-        var original=target.getBuffer(type);
+        if(pass!=null && type==selected)return pass.consumer();
         var kind=RenderPass.classify(type.name,RenderPass.BODY);
+        boolean material=!closed && !layer && target==delegate && session.segmented() &&
+                kind==RenderPass.BODY && type.mode()==VertexFormat.Mode.QUADS &&
+                type.format()==DefaultVertexFormat.NEW_ENTITY;
+        if(pass!=null){
+            if(material && pass.extend(type)){
+                selected=type;
+                return pass.consumer();
+            }
+            finish();
+        }
+        var original=target.getBuffer(type);
         boolean repeat=firstBody!=null && !copied;
         if((closed || layer) && !repeat || type.mode()!=VertexFormat.Mode.QUADS ||
                 type.format()!=DefaultVertexFormat.NEW_ENTITY || kind==RenderPass.SKIP && !(repeat && session.dynamic()) ||
                 kind!=RenderPass.BODY && !repeat && !session.repeatedBody() && !session.dynamic())return original;
         selected=type;
-        return pass=new Pass(original);
+        pass=new Pass(original);
+        if(material && !closed)pass.start(type);
+        return pass.consumer();
     }
 
     public MultiBufferSource layer(RenderLayer<?,?> layer){
@@ -79,6 +98,20 @@ public final class AlignedBuffer implements MultiBufferSource {
         if(pending!=null)pending.flush(true);
     }
 
+    // Abnormal renderer termination must release a borrowed stack without
+    // emitting partial geometry or publishing a partially calibrated pose.
+    public void abort(){
+        publish=null;
+        closed=true;
+        var failed=pass;
+        pass=null;
+        if(failed==null)return;
+        failed.data=null;
+        var batch=failed.pending;
+        failed.pending=null;
+        if(batch!=null)batch.abort();
+    }
+
     // Only primitive storage is recycled. A nested render gets its own array.
     private static final int CAP=2*PoseProfile.MAX_FACES;
     private static final int STRIDE=18,FLAGS=16,ORDER=17,ALL=31,PACKED=-1;
@@ -88,13 +121,20 @@ public final class AlignedBuffer implements MultiBufferSource {
     public interface Deferred {
         void body(ModelPart root);
         boolean placed(ModelPart part,PoseStack parent);
+        boolean pushed(ModelPart part,PoseStack stack);
         PoseStack.Pose part(ModelPart part,PoseStack.Pose pose);
         VertexConsumer stream();
         boolean defer(ModelPart.Cube cube,Preload.Shape shape,PoseStack.Pose pose,int light,int overlay,int color);
     }
 
     private final class Pass implements VertexConsumer,Deferred {
-        private final VertexConsumer out;
+        private VertexConsumer out;
+        private static final int MAX_MATERIALS=16;
+        private Material[] materials;
+        private int materialCount;
+        private Material active;
+        private boolean resumed;
+        private int[] logical;
         private int[] data=EMPTY;
         private int count;
         private AlignedCubes pending;
@@ -106,6 +146,10 @@ public final class AlignedBuffer implements MultiBufferSource {
 
         @Override public boolean placed(ModelPart part,PoseStack parent){
             return pending!=null && pending.fast && pending.placed(part,parent);
+        }
+
+        @Override public boolean pushed(ModelPart part,PoseStack stack){
+            return pending!=null && pending.fast && pending.pushed(part,stack);
         }
 
         @Override public PoseStack.Pose part(ModelPart part,PoseStack.Pose pose){
@@ -141,6 +185,106 @@ public final class AlignedBuffer implements MultiBufferSource {
             this.out=out;
         }
 
+        // Dynamic profiles never use Deferred's cube batch. Each consumer
+        // retains its own material, so a stale consumer cannot accidentally
+        // write geometry under a subsequently requested texture.
+        private final class Material implements VertexConsumer {
+            final RenderType type;
+            final int start;
+            int replayStart;
+            Material owner=this;
+            Material(RenderType type){
+                this.type=type;
+                this.start=replayStart=count;
+            }
+            private VertexConsumer target(){
+                if(data!=null){
+                    var last=materials[materialCount-1];
+                    if(this==last.owner)return Pass.this;
+                    // Some renderers request A / B / A, then resume writing
+                    // to the original A sink. Assembler orders vertices by
+                    // sink creation, so the continuation belongs to A1.
+                    if(last.start==count && type==last.type && owner==this){
+                        last.owner=this;
+                        resumed=true;
+                        return Pass.this;
+                    }
+                }
+                // Out-of-order writes cancel registration. Replay intact data
+                // before reacquiring the exact material for the stale sink.
+                if(data!=null)flush(false);
+                if(active!=this){
+                    out=delegate.getBuffer(type);
+                    active=this;
+                }
+                return out;
+            }
+            @Override public VertexConsumer addVertex(float x,float y,float z){
+                target().addVertex(x,y,z);return this;
+            }
+            @Override public void addVertex(float x,float y,float z,int color,float u,float v,
+                                            int overlay,int light,float nx,float ny,float nz){
+                target().addVertex(x,y,z,color,u,v,overlay,light,nx,ny,nz);
+            }
+            @Override public VertexConsumer setColor(int r,int g,int b,int a){
+                target().setColor(r,g,b,a);return this;
+            }
+            @Override public VertexConsumer setUv(float u,float v){
+                target().setUv(u,v);return this;
+            }
+            @Override public VertexConsumer setUv1(int u,int v){
+                target().setUv1(u,v);return this;
+            }
+            @Override public VertexConsumer setUv2(int u,int v){
+                target().setUv2(u,v);return this;
+            }
+            @Override public VertexConsumer setNormal(float x,float y,float z){
+                target().setNormal(x,y,z);return this;
+            }
+            @Override public VertexConsumer misc(VertexFormatElement element,int... values){
+                target().misc(element,values);return this;
+            }
+        }
+
+        private void start(RenderType type){
+            materials=new Material[MAX_MATERIALS];
+            materials[materialCount++]=active=new Material(type);
+        }
+
+        private VertexConsumer consumer(){
+            return materials==null?this:materials[materialCount-1];
+        }
+
+        private boolean extend(RenderType type){
+            if(materials==null || data==null)return false;
+            if(materialCount==MAX_MATERIALS || (count&3)!=0){
+                flush(false);
+                return false;
+            }
+            // Do not request the next underlying consumer yet. Minecraft
+            // may close the previous buffer as soon as its type changes.
+            materials[materialCount++]=new Material(type);
+            return true;
+        }
+
+        private void orderMaterials(){
+            if(!resumed || count==0)return;
+            logical=new int[count];
+            int pos=0;
+            for(int i=0;i<materialCount;i++){
+                var sink=materials[i];
+                sink.replayStart=pos;
+                for(int j=i;j<materialCount;j++){
+                    var segment=materials[j];
+                    if(segment.owner!=sink)continue;
+                    int end=j+1<materialCount?materials[j+1].start:count;
+                    for(int k=segment.start;k<end;k++)logical[pos++]=k;
+                }
+            }
+        }
+
+        private int offset(int j){return (logical==null?j:logical[j])*STRIDE;}
+
         private int begin(float x,float y,float z){
             if(pending!=null)flush(false);
             if(data==null)return -1;
@@ -149,6 +293,8 @@ public final class AlignedBuffer implements MultiBufferSource {
                 if(data==null)data=new int[CAP*STRIDE];
                 else SPARE.remove();
             }
+            // A previous dynamic pass can leave a larger array in SPARE.
+            if(count==CAP && !session.dynamic()){flush(false);return -1;}
             if(count==data.length/STRIDE){
                 // Flat model pieces may emit four collapsed quads in addition
                 // to both visible sides. Bound the raw stream independently.
@@ -225,10 +371,11 @@ public final class AlignedBuffer implements MultiBufferSource {
 
         private float[] adjusted(){
             if(count==0 || count%4!=0)return null;
+            double angle=Math.toRadians(yaw),c=Math.cos(angle),s=Math.sin(angle);
             var xyz=new double[count*3];
             var indices=new int[count/4*6];
             for(int j=0;j<count;j++){
-                int i=j*STRIDE,flags=data[i+FLAGS];
+                int i=offset(j),flags=data[i+FLAGS];
                 if(flags!=PACKED && flags!=ALL && !(flags==0 && delegate instanceof ClickGeometry))return null;
                 double x=(double)get(i)-ox,y=(double)get(i+1)-oy,z=(double)get(i+2)-oz;
                 if(!Double.isFinite(x+y+z))return null;
@@ -275,10 +422,6 @@ public final class AlignedBuffer implements MultiBufferSource {
                 }
                 frame=session.frame(new Surface(compact,indices),yaw,partial);
                 if(frame!=null && mapping!=null)frame=frame.expand(mapping);
-                if(frame!=null && (session.repeatedBody() || session.dynamic())){
-                    firstBody=xyz;
-                    firstFrame=frame;
-                }
             }
             if(frame==null)return null;
             float[] result=null;
@@ -289,7 +432,7 @@ public final class AlignedBuffer implements MultiBufferSource {
                    k==2 && !Objects.equals(correction,frame.transform(q+4)))return null;
                 if(correction==null)continue;
                 if(result==null)result=new float[count*6];
-                int i=j*STRIDE,a=j*6;
+                int i=offset(j),a=j*6;
                 var v=correction.point(new Vec(xyz[3*j],xyz[3*j+1],xyz[3*j+2]));
                 result[a]=(float)(ox+c*v.x()-s*v.z());
                 result[a+1]=(float)(oy+v.y());
@@ -304,9 +447,13 @@ public final class AlignedBuffer implements MultiBufferSource {
                 for(int l=0;l<6;l++)if(!Float.isFinite(result[a+l]))return null;
             }
             if(result!=null){
+                if(firstBody==null && (session.repeatedBody() || session.dynamic())){
+                    firstBody=xyz;
+                    firstFrame=frame;
+                }
                 // Identity slots keep the renderer's original float bits.
                 for(int j=0;j<count;j++)if(frame.transform(j/4*6+((j&3)==3?5:j&3))==null)
-                    for(int l=0;l<6;l++)result[j*6+l]=get(j*STRIDE+l);
+                    for(int l=0;l<6;l++)result[j*6+l]=get(offset(j)+l);
             }
             return result;
         }
@@ -314,6 +461,7 @@ public final class AlignedBuffer implements MultiBufferSource {
         private void flush(boolean align){
             if(data==null)return;
             float[] result=null;
+            orderMaterials();
             if(align)try{result=adjusted();}
             catch(RuntimeException | LinkageError unsupported){/* Restore unmodified positions. */}
             try{
@@ -323,8 +471,15 @@ public final class AlignedBuffer implements MultiBufferSource {
                     batch.finish(out,align?session:null,ox,oy,oz,yaw,partial);
                     return;
                 }
-                for(int j=0;j<count;j++){
-                    int i=j*STRIDE;
+                int next=1;
+                for(int j=0;j<=count;j++){
+                    // Preserve empty segments as well as A/B/A switches.
+                    while(next<materialCount && materials[next].replayStart==j){
+                        active=materials[next++];
+                        out=delegate.getBuffer(active.type);
+                    }
+                    if(j==count)break;
+                    int i=offset(j);
                     if(result!=null)for(int l=0;l<6;l++)put(i+l,result[j*6+l]);
                     if(data[i+FLAGS]==PACKED){
                         out.addVertex(get(i),get(i+1),get(i+2),data[i+8],get(i+6),get(i+7),

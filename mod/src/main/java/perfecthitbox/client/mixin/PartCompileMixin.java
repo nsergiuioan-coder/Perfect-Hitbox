@@ -18,6 +18,12 @@ abstract class PartCompileMixin {
     private static final String PH_RENDER_PART="render(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V";
 
     @WrapWithCondition(method=PH_RENDER_PART,require=0,at=@At(value="INVOKE",target=
+        "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V"))
+    private boolean perfecthitbox$push(PoseStack stack,@Local(argsOnly=true) VertexConsumer sink){
+        return !(sink instanceof AlignedBuffer.Deferred deferred && deferred.pushed((ModelPart)(Object)this,stack));
+    }
+
+    @WrapWithCondition(method=PH_RENDER_PART,require=0,at=@At(value="INVOKE",target=
         "Lnet/minecraft/client/model/geom/ModelPart;translateAndRotate(Lcom/mojang/blaze3d/vertex/PoseStack;)V"))
     private boolean perfecthitbox$place(ModelPart part,PoseStack stack,@Local(argsOnly=true) VertexConsumer sink){
         return !(sink instanceof AlignedBuffer.Deferred deferred && deferred.placed(part,stack));

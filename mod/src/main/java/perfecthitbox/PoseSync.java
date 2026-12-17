@@ -47,11 +47,11 @@ public final class PoseSync {
         int next;
     }
     public record Request(ResourceLocation id,int ticket) implements CustomPacketPayload {
-        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v9"));
+        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v10"));
         public Type<Request> type(){return TYPE;}
     }
     public record Response(int header,byte[] data) implements CustomPacketPayload {
-        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v9"));
+        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v10"));
         public Type<Response> type(){return TYPE;}
         public static List<Response> parts(Request request,byte[] bytes){
             if(bytes.length==0 || bytes.length>PoseBundle.MAX_BYTES)throw new IllegalArgumentException("Invalid pose size");
@@ -99,7 +99,8 @@ public final class PoseSync {
     @SubscribeEvent public static void stop(ServerStoppedEvent event){clear();}
     @SubscribeEvent public static void start(ServerStartedEvent event){
         clear();
-        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v14");
+        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v15");
+        Path priorStates=directory.resolveSibling("poses-v14");
         Path activeBundle=directory.resolveSibling("poses-v13");
         Path lastBundle=directory.resolveSibling("poses-v12");
         Path priorBundle=directory.resolveSibling("poses-v11");
@@ -120,7 +121,8 @@ public final class PoseSync {
         // Keep a valid older pose available until the first authorized
         // refresh. Give the current generation priority in the memory budget.
         for(var id:types){
-            if(!poses.containsKey(id) && (restore(id,activeBundle.resolve(file(id).getFileName())) ||
+            if(!poses.containsKey(id) && (restore(id,priorStates.resolve(file(id).getFileName())) ||
+                    restore(id,activeBundle.resolve(file(id).getFileName())) ||
                     restore(id,lastBundle.resolve(file(id).getFileName())) ||
                     restore(id,priorBundle.resolve(file(id).getFileName())) ||
                     restore(id,previousGeneration.resolve(file(id).getFileName())) ||
@@ -153,11 +155,16 @@ public final class PoseSync {
         if(bundle==null)return null;
         // Combined state wins over either single state, regardless of recording order.
         PoseProfile fallback=bundle.base();
+        PoseProfile held=null;
         boolean matched=false,shifted=false;
         for(int i=0;i<bundle.choices().size();i++){
             var choice=bundle.choices().get(i);
             int selector=choice.selector();
             try{
+                if(selector==PoseBundle.SEATED){
+                    if(!mob.isBaby() && seated(mob))return choice.profile();
+                    continue;
+                }
                 if(selector==PoseBundle.SHIFT || selector>=PoseBundle.SHIFT_TEXT){
                     if(ModelScale.matchShift(mob,selector,choice.key())){
                         if(selector>=PoseBundle.SHIFT_TEXT)return choice.profile();
@@ -173,9 +180,14 @@ public final class PoseSync {
                     selector>=PoseBundle.TEXT?ModelScale.nameKey(mob,selector-PoseBundle.TEXT)==choice.key():
                     ModelScale.flag(mob,selector);
                 if(matches){fallback=choice.profile();matched=true;}
+                else if(selector==PoseBundle.EQUIPMENT && EquipmentKey.hands(mob)==choice.key())
+                    held=choice.profile();
             }catch(RuntimeException | LinkageError unavailable){return bundle.base();}
         }
-        return fallback;
+        return !matched && !shifted && held!=null?held:fallback;
+    }
+    static boolean seated(Mob mob){
+        return mob.isPassenger() && mob.getVehicle()!=null && mob.getVehicle().shouldRiderSit();
     }
     static double scale(Mob mob){
         if(scaled.isEmpty())return 1;

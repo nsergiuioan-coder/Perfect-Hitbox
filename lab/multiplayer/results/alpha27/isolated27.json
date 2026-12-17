@@ -1,0 +1,12 @@
+{
+  "requested": 11,
+  "evaluated": 11,
+  "pass99": 11,
+  "rays": 7986,
+  "fp": 8,
+  "fn": 15,
+  "agreement": 99.71199599298772,
+  "excluded": {},
+  "types": 11,
+  "everySamplePasses": 11
+}

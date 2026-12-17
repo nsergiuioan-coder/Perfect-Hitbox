@@ -7,12 +7,15 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.TagParser;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.*;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.*;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -55,6 +58,19 @@ class SyncGrid {
         r.put("pose",m.getPose().name());r.put("baby",m.isBaby());r.put("alive",m.isAlive());
         r.put("multipart",m.isMultipartEntity());r.put("pickable",m.isPickable());r.put("attackable",m.isAttackable());
         r.put("variant",Variants.identity(m));
+        r.put("isPassenger",m.isPassenger());r.put("leftHanded",m.isLeftHanded());
+        var vehicle=m.getVehicle();
+        if(vehicle!=null){
+            var mount=new LinkedHashMap<String,Object>();
+            mount.put("type",BuiltInRegistries.ENTITY_TYPE.getKey(vehicle.getType()).toString());
+            mount.put("id",vehicle.getId());
+            mount.put("shouldRiderSit",vehicle.shouldRiderSit());
+            if(vehicle instanceof LivingEntity living){
+                mount.put("body",living.yBodyRot);
+                mount.put("bodyOld",living.yBodyRotO);
+            }
+            r.put("vehicle",mount);
+        }else r.put("vehicle",null);
         if(!m.level().isClientSide()){
             try{
                 var cls=Class.forName("perfecthitbox.EquipmentKey");
@@ -121,6 +137,45 @@ public class SyncedServer extends SyncGrid {
         e.getServer().managedBlock(()->System.nanoTime()>=last);
     }
 
+    // Lab fixture only. Transfer item components, never the source entity or its state.
+    private static void equipment(ServerLevel level)throws Exception{
+        Path request=dir.resolve("equipment"+stage);
+        if(!Files.exists(request))return;
+        if(!"COMMAND".equals(row.get("finalize")))throw new IllegalStateException("Equipment requires successful spawn finalization");
+        var source=TagParser.parseTag(Files.readString(request));
+        var gear=new EnumMap<EquipmentSlot,ItemStack>(EquipmentSlot.class);
+        slots(level,source,gear,"HandItems",EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND);
+        slots(level,source,gear,"ArmorItems",EquipmentSlot.FEET,EquipmentSlot.LEGS,EquipmentSlot.CHEST,EquipmentSlot.HEAD);
+        if(gear.isEmpty())throw new IllegalArgumentException("Expected HandItems or ArmorItems");
+        var selected=new CompoundTag();
+        for(String key:List.of("HandItems","ArmorItems"))if(source.contains(key))selected.put(key,source.get(key).copy());
+        if(source.contains("LeftHanded")){
+            if(!source.contains("LeftHanded",Tag.TAG_BYTE))throw new IllegalArgumentException("Expected byte for LeftHanded");
+            actor.setLeftHanded(source.getBoolean("LeftHanded"));
+            if(actor.isLeftHanded()!=source.getBoolean("LeftHanded"))throw new IllegalStateException("Hand mismatch");
+            selected.putBoolean("LeftHanded",actor.isLeftHanded());
+        }
+        row.put("equipmentReplay",selected.toString());
+        gear.forEach((slot,stack)->actor.setItemSlot(slot,stack.copy()));
+        for(var item:gear.entrySet()){
+            if(!ItemStack.matches(actor.getItemBySlot(item.getKey()),item.getValue()))
+                throw new IllegalStateException("Equipment not applied: "+item.getKey());
+        }
+        actor.refreshDimensions();
+        row.put("equipped",snapshot(actor));
+    }
+
+    private static void slots(ServerLevel level,CompoundTag source,Map<EquipmentSlot,ItemStack> gear,String key,EquipmentSlot... slots){
+        if(!source.contains(key))return;
+        var items=source.getList(key,Tag.TAG_COMPOUND);
+        if(items.size()!=slots.length)throw new IllegalArgumentException("Invalid "+key+" length");
+        for(int i=0;i<slots.length;i++){
+            var tag=items.getCompound(i);
+            gear.put(slots[i],tag.isEmpty()?ItemStack.EMPTY:ItemStack.parse(level.registryAccess(),tag)
+                .orElseThrow(()->new IllegalArgumentException("Invalid item: "+tag)));
+        }
+    }
+
     private static void create(ServerLevel level)throws Exception{
         String type=types.get(stage);
         ResourceLocation key=ResourceLocation.parse(type);
@@ -149,6 +204,7 @@ public class SyncedServer extends SyncGrid {
         actor.setDeltaMovement(Vec3.ZERO);
         actor.refreshDimensions();
         row.put("finalized",snapshot(actor));
+        equipment(level);
         if(!level.tryAddFreshEntityWithPassengers(actor) || !actor.isAddedToLevel())throw new IllegalStateException("spawn denied");
         row.put("spawn",snapshot(actor));
         try{
@@ -313,7 +369,7 @@ public class SyncedServer extends SyncGrid {
                 if(state==-1){
                     boolean ready=true;
                     for(String file:Files.readAllLines(dir.resolve("missing"))){
-                        if(!Files.isRegularFile(Path.of("config/perfecthitbox/poses-v14",file)))ready=false;
+                        if(!Files.isRegularFile(Path.of("config/perfecthitbox",System.getProperty("lab.generation","poses-v14"),file)))ready=false;
                     }
                     if(!ready && h.getTick()<due)return;
                     server.getPlayerList().getOps().remove(player.getGameProfile());

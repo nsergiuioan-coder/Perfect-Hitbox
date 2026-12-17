@@ -11,10 +11,11 @@ from zipfile import ZipFile
 
 from hidden import hidden
 from launch import HERE, Launch
+from run import cache_generation, generation_option
 
 DATA=HERE/"integrated"
 SOURCE=HERE/"IntegratedLink.java"
-# Sorted, LF-separated filenames in the 320-profile poses-v14 generation.
+# Sorted, LF-separated filenames in the 320-profile set, shared across generations.
 PROFILE_NAMES="afa7347a81ecc543a705beeba7c3efade8aed8f7d43a4480286ea77e8f7c89c3"
 OPTIONS="""version:3465
 autoJump:false
@@ -69,6 +70,7 @@ def cases(mode):
 
 def arguments():
     p=argparse.ArgumentParser(description=__doc__)
+    generation_option(p)
     p.add_argument("modes",nargs="+",choices=("probes","vanilla","pack"))
     p.add_argument("--hidden",action="store_true",required=True)
     p.add_argument("--check",action="store_true",help="Validate inputs and compile in a temporary directory, without launching Minecraft")
@@ -86,13 +88,12 @@ def arguments():
     with ZipFile(a.jar) as jar:
         if not {"perfecthitbox/Melee.class","perfecthitbox/client/AttackPick.class","perfecthitbox/PoseSync.class"}<=set(jar.namelist()):
             p.error("Expected a complete Perfect Hitbox JAR")
-        if b"perfecthitbox/poses-v14" not in jar.read("perfecthitbox/PoseSync.class"):
-            p.error("Expected the poses-v14 generation")
+        a.generation=cache_generation(a,jar)
     a.digest=sha(a.jar)
     a.profiles=sorted(a.cache.resolve(strict=True).glob("*.ph"))
     names="\n".join(sorted(f.name for f in a.profiles))
     if hashlib.sha256(names.encode()).hexdigest()!=PROFILE_NAMES:
-        p.error("Provide the complete set of 320 poses-v14 files directly in --cache")
+        p.error(f"Provide the complete set of 320 {a.generation} files directly in --cache")
     a.deps=[]
     if set(a.modes)-{"vanilla"}:
         if not a.mods:
@@ -163,7 +164,7 @@ def run(a,launch,mode,tmp,fixture):
     if mode!="vanilla":
         for path in a.deps:
             shutil.copy(path,mods)
-    cache=game/"config/perfecthitbox/poses-v14"
+    cache=game/"config/perfecthitbox"/a.generation
     cache.mkdir(parents=True)
     for path in a.profiles:
         shutil.copy(path,cache)
@@ -176,14 +177,14 @@ def run(a,launch,mode,tmp,fixture):
     jars={j.name:sha(j) for j in sorted(mods.glob("*.jar"))}
     if jars["perfecthitbox.jar"]!=a.digest:
         raise ValueError("Product changed during setup")
-    print(mode,len(ids),"cases prepared for",a.digest[:12],flush=True)
+    print(mode,len(ids),"cases prepared for",a.digest[:12],a.generation,flush=True)
     if a.check:
         return
     out=a.out/mode
     out.mkdir()
     save(out/"mods.json",jars)
     save(out/"config.json",dict(mode=mode,jar=a.jar.name,sha256=a.digest,fixture=sha(SOURCE),
-                                 generation="poses-v14",cases=len(ids)))
+                                 generation=a.generation,cases=len(ids)))
     shutil.copy(game/"ids.txt",out)
     if probes:
         save(out/"probes.json",probes)

@@ -51,10 +51,12 @@ public final class VisualDynamics {
     /** Caller excludes view, nonrotating, scaled, ID- or local-yaw-driven,
      * initial-angle and already marked visual profiles. */
     static VisualDynamics infer(MotionCurves c){
-        if(c==null || c.step<1 || c.ageDriven || c.start!=1 || c.period!=0 ||
+        if(c==null || c.step<1 || c.period!=0 ||
                 c.paths.length<3 || c.slots.length!=9 || c.staticValues!=null)return null;
         int n=c.slots[4].length/3;
         if(n<6 || n>3*PoseProfile.MAX_FACES)return null;
+        if(c.ageDriven)return settling(c);
+        if(c.start!=1)return null;
         var varying=new boolean[c.paths[0].length];
         long early=0,late=0;
         int split=c.paths.length/3;
@@ -96,6 +98,57 @@ public final class VisualDynamics {
         return moving.size()<2 || stationary.isEmpty()?null:new VisualDynamics(c,moving,stationary);
     }
 
+    // In a timed startup animation the main body can settle while passive
+    // parts still swing. Only register these parts, identified across all
+    // calibration angles without changing the underlying clock or pose.
+    private static VisualDynamics settling(MotionCurves c){
+        if(c.paths.length<6 || c.start<=1)return null;
+        int n=c.slots[4].length/3;
+        var xyz=new double[3*n];var indices=new int[n];
+        for(int i=0;i<3*n;i++){
+            xyz[i]=c.paths[0][c.slots[4][i]]/c.scale;
+            indices[i/3]=i/3;
+        }
+        int count=c.paths[0].length,split=c.paths.length/3;
+        var first=new long[count];var last=new long[count];var total=new long[count];
+        var tail=new boolean[count];
+        for(int k=0;k<count;k++){
+            int min=c.paths[c.paths.length-split-1][k],max=min;
+            for(int t=1;t<c.paths.length;t++){
+                long d=c.paths[t][k]-c.paths[t-1][k];
+                total[k]+=d*d;
+                if(t<=split)first[k]+=d*d;
+                if(t>=c.paths.length-split){
+                    last[k]+=d*d;
+                    min=Math.min(min,c.paths[t][k]);max=Math.max(max,c.paths[t][k]);
+                }
+            }
+            tail[k]=max-min>1;
+        }
+        var moving=new ArrayList<int[]>();var rest=new ArrayList<int[]>();
+        int changed=0;
+        for(var group:VisualAlignment.components(new Surface(xyz,indices))){
+            long early=0,late=0,neutral=0,peak=0;
+            boolean stillMoving=false;
+            for(int angle=0;angle<c.slots.length;angle++){
+                long energy=0;
+                for(int i:group)for(int j=0;j<3;j++){
+                    int k=c.slots[angle][3*i+j];
+                    stillMoving|=tail[k];
+                    early+=first[k];late+=last[k];energy+=total[k];
+                }
+                peak=Math.max(peak,energy);
+                if(angle==4)neutral=energy;
+            }
+            if(!stillMoving){rest.add(group);continue;}
+            if(early<4*late || peak<=4*neutral || neutral==0)return null;
+            moving.add(group);
+            changed+=group.length;
+            if(changed>n/2 || moving.size()>MAX_PARTS)return null;
+        }
+        return moving.size()<2 || rest.isEmpty()?null:new VisualDynamics(c,moving,rest);
+    }
+
     private Vec angular(int i,int angle,double width,double height){
         var s=curves.slots[angle];
         var p=curves.paths[0];
@@ -116,7 +169,7 @@ public final class VisualDynamics {
      * pivot. The original profile remains the fallback for every other part.
      * xyz is the fresh normalized output, not a cached or shared sample. */
     public void pitch(double[] xyz,double width,double height,double head,double pitch){
-        if(xyz.length!=3*corners || !dimensions(width,height) || !Double.isFinite(head+pitch) ||
+        if(curves.ageDriven || xyz.length!=3*corners || !dimensions(width,height) || !Double.isFinite(head+pitch) ||
                 pitch==0 || Math.abs(pitch)>=35)return;
         double angle=Math.toRadians(Math.clamp(head,-45,45));
         double sum=(1-Math.cos(angle))/(1-Math.cos(Math.PI/4)),diff=Math.sin(angle)/Math.sin(Math.PI/4);

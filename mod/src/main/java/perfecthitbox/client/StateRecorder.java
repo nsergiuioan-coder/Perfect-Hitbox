@@ -17,6 +17,7 @@ final class StateRecorder {
         final Candidate control;
         long key;
         DefaultGear gear;
+        boolean oppositeHand;
         VariantSize size;
         double score;
         PoseRecorder recorder;
@@ -29,6 +30,7 @@ final class StateRecorder {
         boolean shifted(){return selector==PoseBundle.SHIFT || selector>=PoseBundle.SHIFT_TEXT;}
 
         boolean apply(Mob m,boolean confirmation){
+            if(selector==PoseBundle.SEATED)return true;
             if(size!=null)return size.apply(m);
             if(name!=null){
                 if(!name.apply(m))return false;
@@ -40,6 +42,12 @@ final class StateRecorder {
             if(selector==PoseBundle.EQUIPMENT){
                 if(gear!=null)return gear.apply(m);
                 if(!EquipmentProbe.apply(m,0))return false;
+                if(oppositeHand){
+                    if(m.getMainHandItem().isEmpty() && m.getOffhandItem().isEmpty())return false;
+                    boolean initial=m.isLeftHanded();
+                    m.setLeftHanded(!initial);
+                    if(m.isLeftHanded()==initial)return false;
+                }
                 gear=new DefaultGear(m);
                 key=gear.key;
                 return true;
@@ -57,7 +65,7 @@ final class StateRecorder {
     private boolean baseDone,ranked;
     private int next;
     private StateGeometry reference,repeat,changed;
-    private Candidate babyWithoutAi;
+    private Candidate babyWithoutAi,seated,opposite;
     private Mob warming;
 
     StateRecorder(Mob mob){
@@ -89,20 +97,28 @@ final class StateRecorder {
         // Never tick the prototype, and schedule at most one draw per advance.
         if(warm && warming==null){
             warming=create(mc,candidate,confirmation);
-            ClickGeometry.captureDetached(mc,warming,true);
+            ClickGeometry.captureDetached(mc,warming,true,false);
             return null;
         }
         var m=warm?warming:create(mc,candidate,confirmation);
         warming=null;
         if(warm)m.tickCount=8;
-        var mesh=ClickGeometry.captureDetached(mc,m,true);
+        var mesh=ClickGeometry.captureDetached(mc,m,true,candidate!=null && candidate.selector==PoseBundle.SEATED);
         var size=m.getDimensions(m.getPose());
         return new StateGeometry(mesh,size.width(),size.height());
     }
 
     private void discover(Minecraft mc){
         for(int selector:ModelScale.states(prototype))probes.add(new Candidate(selector,null));
-        if(EquipmentProbe.candidate(prototype))probes.add(new Candidate(PoseBundle.EQUIPMENT,null));
+        if(EquipmentProbe.candidate(prototype)){
+            probes.add(new Candidate(PoseBundle.EQUIPMENT,null));
+            var other=new Candidate(PoseBundle.EQUIPMENT,null);
+            other.oppositeHand=true;
+            probes.add(other);
+        }
+        if(!prototype.isMultipartEntity() && mc.getEntityRenderDispatcher().getRenderer(prototype)
+                instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer<?,?>)
+            probes.add(new Candidate(PoseBundle.SEATED,null));
         var names=new ArrayList<Candidate>();
         for(var name:ModelNames.candidates(mc,prototype)){
             var c=new Candidate(PoseBundle.TEXT+name.id(),name);
@@ -167,6 +183,8 @@ final class StateRecorder {
                     // Prefer age and model identity over incidental gestures.
                     c.score=score+(c.selector==PoseBundle.BABY?6:c.name!=null || c.size!=null?4:c.gear!=null?2:0);
                     if(c.selector==PoseBundle.BABY_NO_AI)babyWithoutAi=c;
+                    else if(c.selector==PoseBundle.SEATED)seated=c;
+                    else if(c.oppositeHand)opposite=c;
                     else selected.add(c);
                     // The two independent probes must both have produced a
                     // repeatable change. Compare the combination against the
@@ -213,6 +231,11 @@ final class StateRecorder {
         while(selected.size()+shifted.size()>PoseBundle.MAX_CHOICES)shifted.removeLast();
         shifted.sort(Comparator.comparingInt(c->c.selector==PoseBundle.SHIFT?1:0));
         selected.addAll(shifted);
+        // Keep the normal alternatives in their original order and budget.
+        if(seated!=null && selected.size()<PoseBundle.MAX_CHOICES)selected.add(seated);
+        if(opposite!=null && selected.size()<PoseBundle.MAX_CHOICES &&
+                selected.stream().noneMatch(c->c.selector==PoseBundle.EQUIPMENT && c.key==opposite.key))
+            selected.add(opposite);
         probes.clear();
         ranked=true;
         next=0;

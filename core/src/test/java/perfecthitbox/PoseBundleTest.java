@@ -93,7 +93,7 @@ class PoseBundleTest {
 
     @Test void rejectsInvalidSelectorsLengthsAndTruncation() throws IOException {
         byte[] base=plain(),valid=wire(base,0,base);
-        for(int selector:new int[]{PoseBundle.NONE,-2,511,767,1023,1279,1284,1535,1791,65535}){
+        for(int selector:new int[]{PoseBundle.NONE,-2,511,767,1023,1279,1285,1535,1791,65535}){
             assertThrows(IOException.class,()->PoseBundle.pack(base,selector,base));
             assertThrows(IOException.class,()->PoseBundle.read(wire(base,selector,base)));
         }
@@ -122,7 +122,7 @@ class PoseBundleTest {
     @Test void newSelectorsAndLegacyConstructorsRoundTrip() throws IOException {
         byte[] base=plain(),alt=animated();
         assertArrayEquals(base,PoseBundle.packMany(base,List.of()));
-        for(int selector:new int[]{512,766,768,1022,1280,1282,1283}){
+        for(int selector:new int[]{512,766,768,1022,1280,1282,1283,PoseBundle.SEATED}){
             var pair=PoseBundle.read(PoseBundle.pack(base,selector,alt));
             assertEquals(selector,pair.selector());
             assertEquals(0,pair.equipment());

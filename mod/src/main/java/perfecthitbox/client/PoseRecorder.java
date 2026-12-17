@@ -66,7 +66,7 @@ final class PoseRecorder {
     private Mob create(Minecraft mc) throws IOException {
         var m=(Mob)prototype.getType().create(mc.level);
         if(m==null || m.isAddedToLevel())throw new IOException("Missing detached prototype");
-        if(state!=PoseBundle.NONE && !(size!=null?size.apply(m):named!=null?named.apply(m):
+        if(state!=PoseBundle.NONE && state!=PoseBundle.SEATED && !(size!=null?size.apply(m):named!=null?named.apply(m):
                 gear!=null?gear.apply(m):ModelScale.enable(m,state)))
             throw new IOException("Unsupported state");
         return m;
@@ -80,7 +80,7 @@ final class PoseRecorder {
             m.tickCount=1;
             m.moveTo(0,83,0,0,0);
             m.yBodyRot=m.yBodyRotO=m.yHeadRot=m.yHeadRotO=0;
-            var mesh=ClickGeometry.captureDetached(mc,m,true);
+            var mesh=ClickGeometry.captureDetached(mc,m,true,state==PoseBundle.SEATED);
             var values=ModelScale.candidates(m);
             if(values.isEmpty() || m.getBbWidth()!=prototype.getBbWidth() ||
                     m.getBbHeight()!=prototype.getBbHeight() || mesh.faceCount()>16384){
@@ -109,19 +109,19 @@ final class PoseRecorder {
         current.tickCount=age+1;
         current.moveTo(0,83,0,body,PoseProfile.pitch(key));
         current.yBodyRot=current.yBodyRotO=body;
-        current.yHeadRot=current.yHeadRotO=body+PoseProfile.yaw(key);
+        current.yHeadRot=current.yHeadRotO=body+(state==PoseBundle.SEATED?RiderPose.yaw(key):PoseProfile.yaw(key));
         if(fresh && prime){
             // The very first draw can expose a setup mesh which disappears
             // immediately. Start the sequence after its initialization pass.
             current.tickCount=0;
-            ClickGeometry.captureDetached(mc,current,false);
+            ClickGeometry.captureDetached(mc,current,false,state==PoseBundle.SEATED);
             current.tickCount=age+1;
         }
         return record(mc,current);
     }
 
     private short[] record(Minecraft mc,Mob mob) throws IOException {
-        Surface surface=ClickGeometry.captureDetached(mc,mob,preserveSlots);
+        Surface surface=ClickGeometry.captureDetached(mc,mob,preserveSlots,state==PoseBundle.SEATED);
         if(scaleField>=0){
             double scale=ModelScale.value(mob,scaleField);
             if(!Double.isFinite(scale))throw new IOException("Scale lost during capture");
@@ -193,7 +193,7 @@ final class PoseRecorder {
             // Some models only initialize bone transforms after a full render.
             // Do not tick or insert the detached entity into the level.
             recovering.tickCount++;
-            try{ClickGeometry.captureDetached(mc,recovering,true);}
+            try{ClickGeometry.captureDetached(mc,recovering,true,state==PoseBundle.SEATED);}
             catch(ClickGeometry.InvalidMesh ignored){}
             if(++warmup==7)recovering=null;
             return false;

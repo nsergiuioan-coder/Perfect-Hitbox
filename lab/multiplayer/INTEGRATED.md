@@ -4,12 +4,12 @@ Il client genera un mondo piatto temporaneo con seed 424242 e attacca i mob tram
 
 ## Preparazione
 
-Seguire le [istruzioni del laboratorio](README.md) per preparare Windows, Python 3.11 o successivo, JDK 21, NeoForge 21.1.268 e il file locale `launch.json`. Serve il JAR di Perfect Hitbox per Minecraft 1.21.1 con la cache completa `poses-v14` di 320 file `.ph`. Per `pack` e `probes`, mettere in una cartella separata i 29 JAR elencati con i relativi SHA-256 in [mods.json](integrated/mods.json). Il runner verifica nomi e hash prima di avviare il gioco.
+Seguire le [istruzioni del laboratorio](README.md) per preparare Windows, Python 3.11 o successivo, JDK 21, NeoForge 21.1.268 e il file locale `launch.json`. Serve il JAR di Perfect Hitbox per Minecraft 1.21.1 con la cache completa `poses-v15` di 320 file `.ph`. Per `pack` e `probes`, mettere in una cartella separata i 29 JAR elencati con i relativi SHA-256 in [mods.json](integrated/mods.json). Il runner verifica nomi e hash prima di avviare il gioco.
 
 Da questa directory in PowerShell si può provare prima la compilazione e poi avviare le tre serie. Scegliere una cartella di output nuova per ogni esecuzione.
 
 ```powershell
-$common = @('--hidden', '--jar', '../inputs/perfecthitbox.jar', '--launch', '../inputs/runtime/launch.json', '--cache', '../inputs/poses-v14', '--mods', '../inputs/mods')
+$common = @('--hidden', '--jar', '../inputs/perfecthitbox.jar', '--launch', '../inputs/runtime/launch.json', '--cache', '../inputs/poses-v15', '--mods', '../inputs/mods')
 python -B integrated.py probes vanilla pack @common --check
 python -B integrated.py probes vanilla pack @common --out ../results/integrated
 ```

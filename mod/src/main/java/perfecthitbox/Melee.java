@@ -270,7 +270,10 @@ public final class Melee {
                 Vec3 local=position==null?eye.subtract(mob.position()):eye.subtract(position.x(),position.y(),position.z());
                 var ray=new Ray(new Vec(local.x,local.y,local.z),
                     new Vec(direction.x,direction.y,direction.z),reach);
-                double head=Mth.wrapDegrees(mob.yHeadRot-mob.yBodyRot);
+                float body=mob.yBodyRot;
+                if(PoseSync.seated(mob) && mob.getVehicle() instanceof net.minecraft.world.entity.LivingEntity mount)
+                    body=RiderPose.body(mob.yHeadRot,mount.yBodyRot);
+                double head=Mth.wrapDegrees(mob.yHeadRot-body);
                 float pitch=mob.getXRot();
                 if(profile!=null && profile.retainsInitialAngles()){
                     var tracked=clocks.get(player);
@@ -322,8 +325,8 @@ public final class Melee {
                     }
                 }
                 double t=walk!=null && walk.speed()>0 ? transition.distance(ray,width,height,mob.yBodyRot,elapsed,walk)
-                    : profile!=null ? profile.distance(ray,width,height,mob.yBodyRot,head,pitch,elapsed,first,mob.getId())
-                    : PROFILES.distance(name,ray,width,height,mob.yBodyRot,head);
+                    : profile!=null ? profile.distance(ray,width,height,body,head,pitch,elapsed,first,mob.getId())
+                    : PROFILES.distance(name,ray,width,height,body,head);
                 if(!(t<=reach))return null;
                 if(multipart){
                     // A real part intersecting this ray owns the interaction.

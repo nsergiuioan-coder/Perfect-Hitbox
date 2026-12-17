@@ -15,6 +15,29 @@ from link import LocalLink, listener
 from results import collect, compare, precision, save
 
 
+GENERATIONS=tuple(str(n) for n in range(6,16))
+
+
+def generation_option(parser):
+    parser.add_argument("--generation",choices=GENERATIONS,
+        help="Pose cache generation. Defaults to the poses-vN folder name, then the product JAR.")
+
+
+def cache_generation(a,jar):
+    if a.generation:
+        return "poses-v"+a.generation
+    if a.cache.name in {"poses-v"+n for n in GENERATIONS}:
+        return a.cache.name
+    # Older generations are also listed in PoseSync. Only the active one
+    # includes the config subdirectory in its constant.
+    path="perfecthitbox/PoseSync.class"
+    if path in jar.namelist():
+        match=re.search(rb"perfecthitbox/poses-v([0-9]+)",jar.read(path))
+        if match and match[1].decode() in GENERATIONS:
+            return "poses-v"+match[1].decode()
+    return "poses-v14"  # Legacy default for products without a generation marker.
+
+
 def sha(path):
     with path.open("rb") as src:
         return hashlib.file_digest(src,"sha256").hexdigest()
@@ -22,6 +45,7 @@ def sha(path):
 
 def arguments():
     p=argparse.ArgumentParser(description=__doc__)
+    generation_option(p)
     p.add_argument("--visual-sync",action="store_true",help="Enable the optional reference channel in both JVMs")
     p.add_argument("mode",choices=("accuracy","calibrate","perf"))
     p.add_argument("--hidden",action="store_true",required=True)
@@ -93,6 +117,7 @@ def arguments():
         p.error("Provide dependency JARs in --mods")
     for jar in [a.jar,*a.deps]:
         with ZipFile(jar) as z:
+            if jar==a.jar:a.generation=cache_generation(a,z)
             if ("perfecthitbox/Melee.class" in z.namelist())!=(jar==a.jar):
                 p.error("Provide Perfect Hitbox once, through --jar only")
             if jar==a.jar and (a.mode=="calibrate" or a.transitions) and not {
@@ -155,8 +180,7 @@ def run_pair(a,launch,base,fixtures,mode):
             raise RuntimeError("Unexpected product JAR in disabled profile")
         save(out/(home.name+"-mods.json"),{f.name:sha(f)for f in mods.glob("*.jar")})
     if server_on:
-        generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9","poses-v10","poses-v11","poses-v12","poses-v13","poses-v14") else "poses-v14"
-        target=game/"config/perfecthitbox"/generation
+        target=game/"config/perfecthitbox"/a.generation
         target.mkdir(parents=True)
         for f in a.profiles:shutil.copy(f,target)
         if a.transition_files:
@@ -228,12 +252,12 @@ def run_pair(a,launch,base,fixtures,mode):
 def main():
     a=arguments()
     launch=Launch(a)
-    print("Product",a.digest,"runtime JARs",len(launch.runtime),"profiles",len(a.profiles),
+    print("Product",a.digest,"runtime JARs",len(launch.runtime),a.generation,"profiles",len(a.profiles),
           "extra mods",len(a.deps),"transitions",len(a.transition_files),"server-only",a.server_only)
     if a.check:return
     a.out=a.out.resolve()
     a.out.mkdir(parents=True)
-    save(a.out/"setup.json",dict(mode=a.mode,product=a.jar.name,sha256=a.digest,scenes=a.scenes,
+    save(a.out/"setup.json",dict(mode=a.mode,product=a.jar.name,sha256=a.digest,scenes=a.scenes,generation=a.generation,
         cases=a.cases,order=a.order,visual_sync=a.visual_sync,travel=a.travel,audit_visual=a.audit_visual,guardians=a.guardians,server_only=a.server_only,warm=a.warm,seconds=a.seconds,reach=a.reach,
         settle_ticks=a.settle,transitions={x.name:sha(x)for x in a.transition_files},
         profiles={x.name:sha(x) for x in a.profiles},sources={x.name:sha(x)for x in HERE.iterdir()if x.suffix in (".java",".py")}))

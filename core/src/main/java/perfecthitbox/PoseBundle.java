@@ -10,7 +10,7 @@ import java.util.List;
 public record PoseBundle(PoseProfile base,List<Choice> choices) {
     public static final int NONE=-1, BABY=255, BYTE_FLAG=256, LAST_BYTE_FLAG=BYTE_FLAG+254;
     public static final int EQUIPMENT=511, FALSE_FLAG=512, INT_LOW=768, TEXT=1024;
-    public static final int SHIFT=1280, DIMENSIONS=1281, NO_AI=1282, BABY_NO_AI=1283, SHIFT_TEXT=1536;
+    public static final int SHIFT=1280, DIMENSIONS=1281, NO_AI=1282, BABY_NO_AI=1283, SEATED=1284, SHIFT_TEXT=1536;
     public static final int MAX_CHOICES=6;
     public static final int MAX_BYTES=(MAX_CHOICES+1)*PoseProfile.MAX_BYTES+5+12*MAX_CHOICES;
     private static final int PAIR=0x50485831, MULTI=0x50485832, EXTENDED=0x50485833, THIRD=0x8000;
@@ -64,7 +64,7 @@ public record PoseBundle(PoseProfile base,List<Choice> choices) {
     }
     private static boolean valid(int selector,long key){
         return (selector>=0 && selector<=TEXT+254 && selector!=FALSE_FLAG+255 &&
-                selector!=INT_LOW+255 || selector==SHIFT || selector==NO_AI || selector==BABY_NO_AI || keyed(selector)) && keyed(selector)==(key!=0);
+                selector!=INT_LOW+255 || selector==SHIFT || selector==NO_AI || selector==BABY_NO_AI || selector==SEATED || keyed(selector)) && keyed(selector)==(key!=0);
     }
 
     private static int format(byte[] data){
@@ -72,21 +72,24 @@ public record PoseBundle(PoseProfile base,List<Choice> choices) {
     }
 
     private static PoseProfile profile(byte[] bytes,boolean paired) throws IOException {
+        return profile(bytes,paired,false);
+    }
+    private static PoseProfile profile(byte[] bytes,boolean paired,boolean seated) throws IOException {
         if(bytes==null || bytes.length==0 || bytes.length>PoseProfile.MAX_BYTES)
             throw new IOException("Invalid pose payload");
         int tag=format(bytes);
         if(tag==PAIR || tag==MULTI || tag==EXTENDED)throw new IOException("Nested pose bundle");
-        PoseProfile profile=PoseProfile.read(bytes);
+        PoseProfile profile=PoseProfile.read(bytes,seated);
         if(paired && profile.scaleField()>=0)throw new IOException("Scaled pose in bundle");
         return profile;
     }
 
-    private static PoseProfile take(ByteBuffer in,int size) throws IOException {
+    private static PoseProfile take(ByteBuffer in,int size,boolean seated) throws IOException {
         if(size<=0 || size>PoseProfile.MAX_BYTES || size>in.remaining())
             throw new IOException("Invalid pose length");
         byte[] bytes=new byte[size];
         in.get(bytes);
-        return profile(bytes,true);
+        return profile(bytes,true,seated);
     }
 
     /** PHX2 stores the third-choice flag in the high bit of the base length.
@@ -117,11 +120,11 @@ public record PoseBundle(PoseProfile base,List<Choice> choices) {
         }catch(java.nio.BufferUnderflowException ex){
             throw new IOException("Truncated bundle header",ex);
         }
-        PoseProfile base=take(in,size);
+        PoseProfile base=take(in,size,false);
         var choices=new ArrayList<Choice>(count);
         for(int i=0;i<count;i++){
             int length=i==count-1?in.remaining():lengths[i];
-            choices.add(new Choice(selectors[i],keys[i],take(in,length)));
+            choices.add(new Choice(selectors[i],keys[i],take(in,length,selectors[i]==SEATED)));
         }
         return new PoseBundle(base,choices);
     }

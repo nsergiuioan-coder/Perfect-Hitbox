@@ -191,7 +191,11 @@ final class DirectPulse {
         boolean changed=this.yaw!=yaw || m.m00()!=anchor.m00() || m.m01()!=anchor.m01() || m.m02()!=anchor.m02() ||
             m.m10()!=anchor.m10() || m.m11()!=anchor.m11() || m.m12()!=anchor.m12() ||
             m.m20()!=anchor.m20() || m.m21()!=anchor.m21() || m.m22()!=anchor.m22();
-        if((changed || target!=reference) && !refresh(m,target,yaw,changed))return false;
+        if(changed || target!=reference){
+            refreshes++;
+            if(changed)basisChanges++;
+            if(!refresh(m,target,yaw,changed)){refreshRejects++;return false;}
+        }
         double sx=0,sy=0,sz=0,scale=-1;
         for(var leaf:leaves){
             var p=leaf.part;
@@ -202,16 +206,49 @@ final class DirectPulse {
             x-=point.x;y-=point.y;z-=point.z;
             double length=Math.sqrt(x*x+y*y+z*z);
             if(scale<0)scale=length;
-            if(length>max || Math.abs(length-scale)>spread)return false;
+            if(length>max || Math.abs(length-scale)>spread){motionRejects++;return false;}
             sx+=x;sy+=y;sz+=z;
         }
         index=0;
-        if(!(sx*sx+sy*sy+sz*sz<=sum*sum))return false;
+        if(!(sx*sx+sy*sy+sz*sz<=sum*sum)){motionRejects++;return false;}
+        parentPose=pose;
         eligibleLeaves+=leaves.length;
         return true;
     }
 
     static long reusedLeaves,eligibleLeaves;
+    static long reusedPushes,refreshes,basisChanges,refreshRejects,motionRejects;
+    private PoseStack.Pose parentPose,entry;
+    private StackAccess loan;
+    private int parentDepth;
+
+    // Restrict pooling to direct, single-cube leaves of the exact vanilla
+    // hierarchy. Keep a distinct compile scratch pose, leave the original
+    // parent unchanged, and let vanilla pop the copied entry as usual.
+    boolean pushed(ModelPart part,PoseStack stack){
+        if(index>=byCube.length || stack.getClass()!=PoseStack.class)return false;
+        var leaf=byCube[index];
+        if(leaf==null || leaf.part!=part || part.getClass()!=ModelPart.class || !part.visible || part.skipDraw)return false;
+        if(!((Object)stack instanceof StackAccess access))return false;
+        int depth=access.perfecthitbox$depth(parentPose);
+        if(depth<1)return false;
+        if(loan==null){
+            loan=access;
+            parentDepth=depth;
+        }else if(loan!=access || parentDepth!=depth)return false;
+        if(entry==null || ((NormalAccess)(Object)entry).perfecthitbox$trusted()!=
+                ((NormalAccess)(Object)parentPose).perfecthitbox$trusted())entry=parentPose.copy();
+        if(access.perfecthitbox$push(parentPose,entry))reusedPushes++;
+        return true;
+    }
+
+    void release(){
+        // A renderer that unwound abnormally may still own the copied pose.
+        // Retire that entry and never retain the actual stack or its parent.
+        if(loan!=null && entry!=null && loan.perfecthitbox$contains(entry))entry=null;
+        loan=null;
+        parentPose=null;
+    }
     // Same calls, order and live parent pose as ModelPart.translateAndRotate.
     // Reuse only the local unit-scale rotation measured during enrollment.
     boolean placed(ModelPart part,PoseStack stack){

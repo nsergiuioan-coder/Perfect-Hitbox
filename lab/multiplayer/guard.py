@@ -14,6 +14,7 @@ from zipfile import ZipFile
 
 from hidden import hidden
 from launch import Launch, empty_structure
+from run import cache_generation, generation_option
 
 HERE = Path(__file__).resolve().parent
 LIVE = ["positive", "wall", "closer", "turnAway", "invisible", "reachReduced",
@@ -31,6 +32,7 @@ def save(path, data):
 
 def arguments():
     p = argparse.ArgumentParser(description=__doc__)
+    generation_option(p)
     p.add_argument("--hidden", required=True, action="store_true")
     p.add_argument("--jar", required=True, type=Path, help="Perfect Hitbox JAR")
     p.add_argument("--launch", required=True, type=Path, help="Local ModDevGradle launch.json")
@@ -71,6 +73,7 @@ def arguments():
         required.update({"RemoteTimingServer", "FrameSync", "FrameSync$Echo", "FrameWindow",
                          "client/FrameReceipt", "Melee$Timing", "Melee$Phase"})
     with ZipFile(a.jar) as z:
+        a.generation = cache_generation(a, z)
         missing = {f"perfecthitbox/{name}.class" for name in required}.difference(z.namelist())
         if missing:
             p.error(f"Missing product classes: {sorted(missing)}")
@@ -93,8 +96,7 @@ def fixtures(a, launch, work):
         shutil.copyfile(a.jar, mods/a.jar.name)
         if sha(mods/a.jar.name) != a.digest:
             raise RuntimeError("Product changed during staging")
-        generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9","poses-v10","poses-v11","poses-v12","poses-v13","poses-v14") else "poses-v14"
-        target = game/"config/perfecthitbox"/generation
+        target = game/"config/perfecthitbox"/a.generation
         target.mkdir(parents=True)
         for f in a.profiles:
             shutil.copyfile(f, target/f.name)
@@ -206,7 +208,7 @@ def report(a):
 def main():
     a = arguments()
     launch = Launch(a)
-    settings = dict(mode=a.mode, sha256=a.digest, hold_ticks=a.hold, hold_echo=a.hold_echo,
+    settings = dict(mode=a.mode, sha256=a.digest, generation=a.generation, hold_ticks=a.hold, hold_echo=a.hold_echo,
                     override_listener_ms=a.latency_ms, transport="loopback TCP",
                     server="NeoForge GameTestServer", client="NeoForge client",
                     profiles=len(a.profiles), sources={p.name:sha(p) for p in a.sources})
