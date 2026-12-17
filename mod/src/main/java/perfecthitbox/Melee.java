@@ -1,10 +1,16 @@
 package perfecthitbox;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.util.Map;
+import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+import net.minecraft.server.MinecraftServer;
+import static perfecthitbox.TrackedMotion.NO_MATCH;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerEntity;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
@@ -75,8 +81,68 @@ public final class Melee {
     }
 
     private static final Map<ServerPlayer,Map<Mob,Clock>> clocks=new WeakHashMap<>();
+    private static final Map<Mob,Trail> trails=new WeakHashMap<>();
+    private record Phase(WeakReference<MinecraftServer> server,UUID player,UUID target,Vec3 reference,long time) {}
+    private static final AtomicReference<Phase> LOCAL=new AtomicReference<>();
+
+    // In-process only. Never accept position, reach, phase or time from a packet.
+    public static void localClick(MinecraftServer server,UUID player,UUID target,Vec3 reference){
+        LOCAL.set(new Phase(new WeakReference<>(server),player,target,reference,System.nanoTime()));
+    }
+
+    public static void resetTrail(Mob mob){
+        var trail=trails.get(mob);
+        if(trail!=null)trail.path.reset();
+    }
+
+    private static double clickDelay(ServerPlayer player,Entity requested){
+        var server=player.serverLevel().getServer();
+        if(!server.isSingleplayerOwner(player.getGameProfile()) || !player.connection.getConnection().isMemoryConnection())return NO_MATCH;
+        Phase stamp=LOCAL.getAndSet(null);
+        if(stamp==null || stamp.server().get()!=server || !stamp.player().equals(player.getUUID()) ||
+           !stamp.target().equals(requested.getUUID()) || System.nanoTime()-stamp.time()>100_000_000L)return NO_MATCH;
+        var trail=trails.get(requested);
+        var r=stamp.reference();
+        return trail==null?NO_MATCH:trail.path.align(r.x,r.y,r.z);
+    }
+    private static final class Trail {
+        final TrackedMotion path=new TrackedMotion();
+        int tick;
+        float width,height;
+    }
+
+    // sendChanges runs before the entity tick. Its position base is the last
+    // destination transmitted by the game, including ticks without a packet.
+    public static void sent(Mob mob,ServerEntity tracker){
+        Trail trail=trails.get(mob);
+        if(trail==null)return;
+        if(mob.isPassenger() || mob.isMultipartEntity() || mob.isRemoved()){
+            trail.path.reset();return;
+        }
+        int now=mob.getServer().getTickCount();
+        if(trail.tick+1!=now || trail.width!=mob.getBbWidth() || trail.height!=mob.getBbHeight())
+            trail.path.reset();
+        trail.tick=now;
+        trail.width=mob.getBbWidth();trail.height=mob.getBbHeight();
+        Vec3 dest=tracker.getPositionBase();
+        trail.path.advance(mob.tickCount+1,mob.getX(),mob.getY(),mob.getZ(),
+            dest.x,dest.y,dest.z,tracker.getLastSentYRot(),tracker.getLastSentXRot());
+    }
+
+    private static Vec estimate(ServerPlayer player,Mob mob,double delay){
+        if(delay==NO_MATCH || mob.isPassenger() || mob.isMultipartEntity())return null;
+        var tracked=clocks.get(player);
+        Clock clock=tracked==null?null:tracked.get(mob);
+        if(clock==null || !clock.observing)return null;
+        var trail=trails.get(mob);
+        if(trail==null || player.getServer().getTickCount()-trail.tick>1 ||
+            trail.width!=mob.getBbWidth() || trail.height!=mob.getBbHeight())return null;
+        return trail.path.estimate(mob.tickCount,delay,clock.tracked,mob.getX(),mob.getY(),mob.getZ());
+    }
+
     private static final class Clock {
         final int tracked;
+        boolean observing;
         int origin,first;
         Clock(int tracked){this.tracked=tracked;origin=-1;}
         int elapsed(int age,boolean followsAge){
@@ -90,10 +156,22 @@ public final class Melee {
     }
     @net.neoforged.bus.api.SubscribeEvent
     public static void track(net.neoforged.neoforge.event.entity.player.PlayerEvent.StartTracking event){
-        if(event.getEntity() instanceof ServerPlayer player && event.getTarget() instanceof Mob mob)
-            clocks.computeIfAbsent(player,k->new WeakHashMap<>()).put(mob,new Clock(mob.tickCount));
+        if(event.getEntity() instanceof ServerPlayer player && event.getTarget() instanceof Mob mob){
+            var clock=new Clock(mob.tickCount);
+            clock.observing=true;
+            clocks.computeIfAbsent(player,k->new WeakHashMap<>()).put(mob,clock);
+            if(player.connection.getConnection().isMemoryConnection())trails.put(mob,new Trail());
+        }
     }
-    private static Selection candidate(ServerPlayer player,Entity entity,Vec3 eye,Vec3 direction,Vec3 end,double reach) {
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void untrack(net.neoforged.neoforge.event.entity.player.PlayerEvent.StopTracking event){
+        if(event.getEntity() instanceof ServerPlayer player && event.getTarget() instanceof Mob mob){
+            var tracked=clocks.get(player);
+            if(tracked!=null)tracked.remove(mob);
+            if(player.connection.getConnection().isMemoryConnection())trails.remove(mob);
+        }
+    }
+    private static Selection candidate(ServerPlayer player,Entity entity,Vec3 eye,Vec3 direction,Vec3 end,double reach,Vec position) {
         if(entity instanceof Mob mob) {
             boolean multipart=mob.isMultipartEntity();
             if(multipart && !canTargetBody(mob))return parts(mob,eye,direction,reach);
@@ -107,7 +185,7 @@ public final class Melee {
             var profile=Variants.lookup(mob,PoseSync.get(id));
             if(multipart && profile==null)return parts(mob,eye,direction,reach);
             if(profile!=null || PROFILES.contains(name)) {
-                Vec3 local=eye.subtract(mob.position());
+                Vec3 local=position==null?eye.subtract(mob.position()):eye.subtract(position.x(),position.y(),position.z());
                 var ray=new Ray(new Vec(local.x,local.y,local.z),
                     new Vec(direction.x,direction.y,direction.z),reach);
                 double head=Mth.wrapDegrees(mob.yHeadRot-mob.yBodyRot);
@@ -136,6 +214,9 @@ public final class Melee {
     }
 
     public static Selection nearest(ServerPlayer player) {
+        return nearest(player,NO_MATCH,null);
+    }
+    private static Selection nearest(ServerPlayer player,double delay,Entity requested) {
         double reach=player.entityInteractionRange();
         if(!Double.isFinite(reach) || reach<=0 || !player.isAlive() || player.isSpectator()
                 || player.isRemoved() || player.isUsingItem())return null;
@@ -151,7 +232,14 @@ public final class Melee {
         for(Entity e:player.serverLevel().getAllEntities()) {
             if(e==player || e instanceof PartEntity<?> || e.isRemoved() || !e.isAlive() || e.isSpectator()
                     || e.isPassengerOfSameVehicle(player) || e.isInvisibleTo(player)) continue;
-            Selection s=candidate(player,e,eye,direction,end,reach);
+            Vec position=delay!=NO_MATCH && e instanceof Mob mob ? estimate(player,mob,delay) : null;
+            Selection s=candidate(player,e,eye,direction,end,reach,position);
+            // A present-day blocker must still be respected. The proposed
+            // target gets just one position, never a choice between frames.
+            if(position!=null && e!=requested){
+                Selection live=candidate(player,e,eye,direction,end,reach,null);
+                if(live!=null && (s==null || live.distance()<s.distance()))s=live;
+            }
             if(s==null || !(s.distance()<wall))continue;
             if(best==null || s.distance()<best.distance() ||
                 (s.distance()==best.distance() && s.entity().getId()<best.entity().getId()))best=s;
@@ -167,7 +255,8 @@ public final class Melee {
         int now=player.serverLevel().getServer().getTickCount();
         Integer last=LAST.put(player,now);
         if(last!=null && last==now)return false;
-        Selection result=nearest(player);
+        double delay=clickDelay(player,requested);
+        Selection result=nearest(player,delay,requested);
         return result!=null && result.entity()==requested;
     }
 }

@@ -3,6 +3,6 @@
  "minVersion": "0.8",
  "package": "perfecthitbox.mixin",
  "compatibilityLevel": "JAVA_21",
- "mixins": ["ServerAttackMixin"],
+ "mixins": ["ServerAttackMixin", "MovementMixin", "ServerTeleportMixin"],
  "injectors": { "defaultRequire": 1 }
 }

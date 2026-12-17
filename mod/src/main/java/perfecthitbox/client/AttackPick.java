@@ -57,7 +57,12 @@ public final class AttackPick {
             best=entry.hit().distance();
             selected=entity;
         }
-        if(selected!=null)return new EntityHitResult(selected,eye.add(look.scale(best)));
+        if(selected!=null){
+            if(mc.getSingleplayerServer()!=null && selected instanceof Mob mob){
+                Melee.localClick(mc.getSingleplayerServer(),mc.player.getUUID(),mob.getUUID(),mob.position());
+            }
+            return new EntityHitResult(selected,eye.add(look.scale(best)));
+        }
         if(!measuredVanilla)return vanilla;
         var end=eye.add(look.scale(latest.ray().reach()));
         return net.minecraft.world.phys.BlockHitResult.miss(end,net.minecraft.core.Direction.getNearest(look.x,look.y,look.z),

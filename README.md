@@ -1,6 +1,18 @@
-# Perfect Hitbox 0.5.12
+# Perfect Hitbox 0.5.17
 
 **Build sperimentale.** Minecraft Java 1.21.1, NeoForge 21.1.268 e Java 21.
+
+## Attacchi in movimento nella 0.5.17
+
+Per il proprietario di una partita in singleplayer, il server integrato tiene traccia degli aggiornamenti di posizione inviati per i mob osservati. Al clic confronta la posizione locale con il percorso ricostruito dal server. Se trova una corrispondenza entro 0,001 blocchi, usa quel solo istante per verificare il colpo. Può interpolare tra due campioni o completare lo spostamento già trasmesso. La correzione è limitata a 0,9 blocchi e si azzera dopo un teletrasporto. Portata, direzione, pareti e priorità dei bersagli restano sotto il controllo del server.
+
+Questo confronto avviene solo in memoria. I client remoti e i server dedicati conservano la validazione sulla posizione corrente. Sono esclusi dalla compensazione i mob a più parti e i passeggeri. La correzione riguarda la posizione del mob. L'orientamento e le animazioni dei singoli elementi possono ancora differire.
+
+La generazione automatica dei profili può anche comprimere movimenti condivisi da più vertici. Usare la stessa versione su entrambi i lati per leggere i nuovi profili.
+
+Nel test in singleplayer su dieci tipi vanilla con traiettoria diagonale e portata di tre blocchi, la 0.5.13 ha inflitto danno per 69 attacchi inviati su 100. La 0.5.17 ha raggiunto 100 su 100 in due esecuzioni della stessa prova in movimento. Invocando invece `Minecraft.startAttack` prima del tick, 544 clic simulati hanno prodotto 200 attacchi inviati e 199 con danno. Il risultato riguarda questa traiettoria e questi profili in cache. Il server dedicato ha superato 14 verifiche separate di regressione.
+
+## Risultati della 0.5.12
 
 La mod stima quali superfici sono esposte osservando i modelli più grandi da più angoli. Se l'animazione completa supera il limite di 30.000 byte, il generatore prova a mantenere in movimento le superfici più visibili. I modelli statici che rientrano nello spazio disponibile conservano più cifre delle coordinate. Il campionamento ripete la prova della telecamera per distinguere un cambio di prospettiva da una variazione casuale fra esemplari. La geometria può ancora perdere dettagli o movimento.
 
@@ -32,7 +44,7 @@ La nuova cache viene generata al primo accesso autorizzato. La cartella preceden
 
 ## Installazione automatica
 
-Mettere una sola copia di `perfecthitbox-0.5.12.jar` nella cartella `mods` del server e del client. Rimuovere la versione precedente e il vecchio componente Midnight. Per la normale generazione non servono file extra, comandi o argomenti JVM.
+Mettere una sola copia di `perfecthitbox-0.5.17.jar` nella cartella `mods` del server e del client. Rimuovere la versione precedente e il vecchio componente Midnight. Per la normale generazione non servono file extra, comandi o argomenti JVM.
 
 - **Giocatore singolo**. Entrare nel mondo. Il client locale prepara i dati mancanti mentre il server integrato continua la partita.
 - **Server dedicato**. Un amministratore fidato con privilegi di livello 4, la stessa versione della mod e i modelli del modpack deve accedere una volta. Il server richiede i profili mancanti e li memorizza in `config/perfecthitbox/poses-v6`. I profili validi in `poses-v5` restano utilizzabili fino al primo aggiornamento autorizzato. Le varianti restano in `poses-v5/variants-v1`. Se l'amministratore si disconnette prima del termine, al prossimo accesso verranno richiesti i tipi mancanti. Il numero di profili riletti è nel log del server alla voce `Perfect Hitbox restored`.
