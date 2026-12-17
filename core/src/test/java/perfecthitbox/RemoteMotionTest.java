@@ -49,6 +49,11 @@ class RemoteMotionTest {
         for(int i=1;i<=16;i++)m.record(i,.18*i,0,0,.54*(i/3),0,0,0,0);
         int[] f={1,2,3,4,5,6,7,8,9,10,11,12};
         assertEquals(1.8,m.confirmed(16,1,f,2.88,0,0,.9,3).x(),1e-8);
+        assertFalse(m.adjudicate(16,1,f,2.88,0,0,.9,3).rejected());
+        assertTrue(m.adjudicate(16,1,f,2.88,0,0,.9,1).rejected());
+        assertTrue(m.adjudicate(16,1,new int[]{5,6,7,8,9,10,11,12},2.88,0,0,.9,3).rejected());
+        assertFalse(m.adjudicate(16,1,new int[]{11,12},2.88,0,0,.9,3).rejected());
+        assertNull(m.adjudicate(16,1,new int[]{11,12},2.88,0,0,.9,3).position());
         assertNull(m.estimate(16,1,f,2.88,0,0,.9));
         assertNull(m.confirmed(16,1,f,2.88,0,0,.9,1));
         assertNull(m.confirmed(16,1,f,2.88,0,0,.9,Double.NaN));

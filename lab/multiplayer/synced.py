@@ -14,6 +14,7 @@ cli.add_argument("--runtime-log",type=Path)
 cli.add_argument("--manifest",type=Path,help="Text file with one entity ID per line")
 cli.add_argument("--expand",action="store_true")
 cli.add_argument("--continuous",action="store_true",help="Render all simulated ticks 1..42, measuring every seventh tick")
+cli.add_argument("--solo",action="store_true",help="Temporarily hide other mobs during the server grid, solely for isolated shape comparisons")
 cli.add_argument("--control",action="store_true",help="Also measure the base profile on the identical actor (alpha.17+)")
 cli.add_argument("--near-origin",action="store_true",help="Center the grid at x=z=0.5 instead of the GameTest anchor, preserving height")
 cli.add_argument("--dispatcher",action="store_true",help="Compare world renderer to CPU capture once per pose")
@@ -146,7 +147,7 @@ save(out/"setup.json",dict(version=product.name,sha=digest,seed=seed,ids=ids,fin
     **({"continuous":True} if a.continuous else {}),
     **({"control":True} if a.control else {}),
     **({"dispatcher":a.dispatcher,"visualClient":visualClient,"visualServer":visualServer,"visualNoise":a.visual_noise} if measureVisual else {}),
-    nearOrigin=a.near_origin,
+    solo=a.solo, nearOrigin=a.near_origin,
     profiles={k:{x.name:sha(x)for x in v.glob("*.ph")}for k,v in inputs.items()}))
 with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
     p=Path(tmp)
@@ -187,6 +188,7 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
         sock.bind(("127.0.0.1",0));port=sock.getsockname()[1]
     common={"lab.port":port,"lab.sync":p,"lab.seed":seed,"lab.finalize":str(finalize).lower(),"lab.settle":a.settle}
     if a.continuous:common["lab.continuous"]="true"
+    if a.solo:common["lab.solo"]="true"
     if a.control:common["lab.control"]="true"
     if a.near_origin:common["lab.nearOrigin"]="true"
     if missing:common["lab.import"]="true"

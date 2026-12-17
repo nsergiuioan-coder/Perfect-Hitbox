@@ -174,7 +174,7 @@ public final class Melee {
             dest.x,dest.y,dest.z,tracker.getLastSentYRot(),tracker.getLastSentXRot());
     }
 
-    private static Vec estimate(ServerPlayer player,Mob mob,double delay,int[] frames){
+    private static RemoteMotion.Replay estimate(ServerPlayer player,Mob mob,double delay,int[] frames){
         if(delay==NO_MATCH || mob.isPassenger() || mob.isMultipartEntity())return null;
         var tracked=clocks.get(player);
         Clock clock=tracked==null?null:tracked.get(mob);
@@ -182,9 +182,9 @@ public final class Melee {
         var trail=trails.get(mob);
         if(trail==null || player.getServer().getTickCount()-trail.tick>1 ||
             trail.width!=mob.getBbWidth() || trail.height!=mob.getBbHeight() || trail.scale!=PoseSync.scale(mob))return null;
-        if(frames!=null)return trail.remote==null?null:trail.remote.confirmed(
+        if(frames!=null)return trail.remote==null?null:trail.remote.adjudicate(
             player.getServer().getTickCount(),clock.start,frames,mob.getX(),mob.getY(),mob.getZ(),mob.getBbWidth(),delay);
-        return trail.path==null?null:trail.path.estimate(mob.tickCount,delay,clock.tracked,mob.getX(),mob.getY(),mob.getZ());
+        return trail.path==null?null:new RemoteMotion.Replay(trail.path.estimate(mob.tickCount,delay,clock.tracked,mob.getX(),mob.getY(),mob.getZ()),false);
     }
 
     private static final class Clock {
@@ -373,7 +373,9 @@ public final class Melee {
                 if(eye.distanceToSqr(e.position())>extent*extent)continue;
             }
             if(e.isPassengerOfSameVehicle(player) || e.isInvisibleTo(player))continue;
-            Vec position=delay!=NO_MATCH && e instanceof Mob mob ? estimate(player,mob,delay,timing.frames()) : null;
+            var replay=delay!=NO_MATCH && e instanceof Mob mob ? estimate(player,mob,delay,frames) : null;
+            if(e==requested && replay!=null && replay.rejected())return null;
+            Vec position=replay==null?null:replay.position();
             Selection s=candidate(player,e,eye,direction,end,reach,position,e==requested?timing.stamp():null,remoteDelay);
             if(e==requested && s!=null && s.reconstructed() && position!=null && remoteDelay!=NO_MATCH &&
                     e.position().distanceToSqr(position.x(),position.y(),position.z())>0){

@@ -16,12 +16,14 @@ public final class PoseProfile {
     private static final int VISUAL_HEADER=0x50485631;
     private final java.util.BitSet unstable;
     private final boolean doubled;
+    private final VisualDynamics dynamics;
+    public VisualDynamics dynamics(){return dynamics;}
     private static final int SCALE_HEADER=0x50485331;
     private static final int INITIAL_HEADER=0x50485231; // PHR1
     private static final int ID_HEADER=0x50484931, ID_BYTES=13;
     private final IdMotion idMotion;
     private final LocalYaw localYaw;
-    private record Sample(double head,double pitch,double time,double yaw,Surface mesh) {}
+    private record Sample(double head,double pitch,double time,double yaw,double width,double height,Surface mesh) {}
     private volatile Sample previous;
     private final int[] indices;
     public static int yaw(int i){return (i%3-1)*45;}
@@ -47,6 +49,8 @@ public final class PoseProfile {
         indices=new int[(body==null?curves.slots[0].length:body.size())/3];
         for(int i=0;i<indices.length;i++)indices[i]=i;
         doubled=unstable!=null && identicalHalves();
+        dynamics=rotates && !view && body==null && scaleField<0 && idMotion==null && !initialAngles &&
+                localYaw==null && unstable==null?VisualDynamics.infer(curves):null;
     }
 
     public static byte[] encode(Surface[] samples,double width,double height) throws IOException {
@@ -88,7 +92,7 @@ public final class PoseProfile {
         return java.nio.ByteBuffer.allocate(data.length+ID_BYTES).putInt(ID_HEADER)
             .putDouble(motion.period()).put((byte)motion.stride()).put(data).array();
     }
-    public boolean visualCandidate(){return unstable!=null;}
+    public boolean visualCandidate(){return unstable!=null || dynamics!=null;}
 
     // The full server geometry is unchanged. Split only if corresponding
     // coordinates refer to identical trajectories at every angle and the
@@ -224,7 +228,7 @@ public final class PoseProfile {
             if(cached==null || cached.head!=yaw || cached.pitch!=pitch){
                 Surface result=body.surface(yaw,weights(pitch,35),indices);
                 if(result==null)return MISS;
-                previous=cached=new Sample(yaw,pitch,0,yaw,result);
+                previous=cached=new Sample(yaw,pitch,0,yaw,width,height,result);
             }
             return Direct.first(local,cached.mesh,MISS).map(Hit::distance).orElse(MISS);
         }
@@ -241,7 +245,7 @@ public final class PoseProfile {
             }
             return Direct.first(local,new Surface(xyz,indices),MISS).map(Hit::distance).orElse(MISS);
         }
-        Surface mesh=sample(head,pitch,yaw,c,s,elapsed,firstUpdate,entityId);
+        Surface mesh=sample(head,pitch,yaw,c,s,elapsed,firstUpdate,entityId,width,height);
         return mesh==null?MISS:Direct.first(local,mesh,MISS).map(Hit::distance).orElse(MISS);
     }
 
@@ -255,25 +259,25 @@ public final class PoseProfile {
     }
     /** Equal phase, dimensions and angles imply the same immutable target. */
     public int referencePhase(int elapsed){
-        return transitionCurves()==null?-1:curves.phase(elapsed,1);
+        return dynamics==null && transitionCurves()==null?-1:curves.phase(elapsed,1);
     }
     public boolean repeatedBody(){return doubled && !moving();}
     public Surface reference(double width,double height,double head,double pitch,int elapsed){
         return reference(width,height,head,pitch,elapsed,indices.length);
     }
     public Surface reference(double width,double height,double head,double pitch,int elapsed,int corners){
-        if((visualCopies(corners)==0 && !(corners==indices.length && transitionCurves()!=null)) || !(width>0 && height>0 && Double.isFinite(width+height+head+pitch)) || elapsed<0)return null;
-        var mesh=sample(head,pitch,0,1,0,elapsed,1,0);
+        if((visualCopies(corners)==0 && !(corners==indices.length && (dynamics!=null || transitionCurves()!=null))) || !(width>0 && height>0 && Double.isFinite(width+height+head+pitch)) || elapsed<0)return null;
+        var mesh=sample(head,pitch,0,1,0,elapsed,1,0,width,height);
         if(mesh==null)return null;
         var xyz=java.util.Arrays.copyOf(mesh.xyz(),3*corners);
         for(int i=0;i<xyz.length;i++)xyz[i]*=i%3==1?height:width;
         return new Surface(xyz,java.util.Arrays.copyOf(indices,corners));
     }
-    private Surface sample(double head,double pitch,double yaw,double c,double s,int elapsed,int firstUpdate,int entityId){
+    private Surface sample(double head,double pitch,double yaw,double c,double s,int elapsed,int firstUpdate,int entityId,double width,double height){
         double t=idMotion==null?curves.phase(elapsed,firstUpdate):idMotion.phase(entityId,elapsed);
         Sample cached=previous;
         if(cached!=null && cached.time==t && cached.head==head && cached.pitch==pitch &&
-                (localYaw==null || cached.yaw==yaw))
+                (dynamics==null || cached.width==width && cached.height==height) && (localYaw==null || cached.yaw==yaw))
             return cached.mesh;
         int size=curves.slots[0].length;
         double[] xyz=new double[size];
@@ -307,8 +311,9 @@ public final class PoseProfile {
             localYaw.apply(xyz,c,s);
             for(double value:xyz)if(Math.abs(value)>8)return null;
         }
+        if(dynamics!=null)dynamics.pitch(xyz,width,height,head,pitch);
         Surface surface=new Surface(xyz,indices);
-        previous=new Sample(head,pitch,t,yaw,surface);
+        previous=new Sample(head,pitch,t,yaw,width,height,surface);
         return surface;
     }
 }

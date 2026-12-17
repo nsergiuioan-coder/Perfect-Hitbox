@@ -56,8 +56,8 @@ public final class AlignedBuffer implements MultiBufferSource {
         var kind=RenderPass.classify(type.name,RenderPass.BODY);
         boolean repeat=firstBody!=null && !copied;
         if((closed || layer) && !repeat || type.mode()!=VertexFormat.Mode.QUADS ||
-                type.format()!=DefaultVertexFormat.NEW_ENTITY || kind==RenderPass.SKIP ||
-                kind!=RenderPass.BODY && !repeat && !session.repeatedBody())return original;
+                type.format()!=DefaultVertexFormat.NEW_ENTITY || kind==RenderPass.SKIP && !(repeat && session.dynamic()) ||
+                kind!=RenderPass.BODY && !repeat && !session.repeatedBody() && !session.dynamic())return original;
         selected=type;
         return pass=new Pass(original);
     }
@@ -67,7 +67,7 @@ public final class AlignedBuffer implements MultiBufferSource {
         MultiBufferSource target=delegate instanceof ClickGeometry click?click.layer(layer):
                 delegate instanceof Capture capture?capture.layer(layer):
                 delegate instanceof DebugMesh debug?debug.layer(layer):delegate;
-        if(firstBody==null || copied || Capture.layerKind(layer)==RenderPass.SKIP)return target;
+        if(firstBody==null || copied || !session.dynamic() && Capture.layerKind(layer)==RenderPass.SKIP)return target;
         MultiBufferSource next=type->buffer(target,type,true);
         return target instanceof LayerBuffers item?new LayerBuffers(next,item.heldItem()):next;
     }
@@ -105,7 +105,7 @@ public final class AlignedBuffer implements MultiBufferSource {
 
         @Override public PoseStack.Pose part(ModelPart part,PoseStack.Pose pose){
             if(pending==null){
-                if(root==null || data!=EMPTY || session.repeatedBody() || part.isEmpty())return pose;
+                if(root==null || data!=EMPTY || session.repeatedBody() || session.dynamic() || part.isEmpty())return pose;
                 var batch=session.cubes();
                 if(!batch.begin())return pose;
                 pending=batch;
@@ -120,7 +120,7 @@ public final class AlignedBuffer implements MultiBufferSource {
         }
 
         @Override public boolean defer(ModelPart.Cube cube,Preload.Shape shape,PoseStack.Pose pose,int light,int overlay,int color){
-            if(data==null || count!=0 || session.repeatedBody())return false;
+            if(data==null || count!=0 || session.repeatedBody() || session.dynamic())return false;
             if(pending==null){
                 var batch=session.cubes();
                 if(!batch.begin())return false;
@@ -144,7 +144,12 @@ public final class AlignedBuffer implements MultiBufferSource {
                 if(data==null)data=new int[CAP*STRIDE];
                 else SPARE.remove();
             }
-            if(count==CAP){flush(false);return -1;}
+            if(count==data.length/STRIDE){
+                // Flat model pieces may emit four collapsed quads in addition
+                // to both visible sides. Bound the raw stream independently.
+                if(!session.dynamic() || count>=4*CAP){flush(false);return -1;}
+                data=java.util.Arrays.copyOf(data,data.length*2);
+            }
             int i=count++*STRIDE;
             put(i,x);put(i+1,y);put(i+2,z);
             data[i+FLAGS]=data[i+ORDER]=0;
@@ -240,7 +245,7 @@ public final class AlignedBuffer implements MultiBufferSource {
                 frame=firstFrame;
             }else{
                 int[] mapping=null;
-                if(session.repeatedBody() && !session.accepts(indices.length)){
+                if((session.repeatedBody() || session.dynamic()) && !session.accepts(indices.length)){
                     // Match Assembler's ordered triangle stream. Never drop a
                     // nonzero face to make a foreign model fit the profile.
                     mapping=new int[indices.length];
@@ -255,9 +260,17 @@ public final class AlignedBuffer implements MultiBufferSource {
                     if(!session.accepts(size))return null;
                     indices=java.util.Arrays.copyOf(indices,size);
                 }
-                frame=session.frame(new Surface(xyz,indices),yaw,partial);
+                double[] compact=xyz;
+                if(mapping!=null && session.dynamic()){
+                    compact=new double[3*indices.length];
+                    for(int i=0;i<indices.length;i++){
+                        System.arraycopy(xyz,3*indices[i],compact,3*i,3);
+                        indices[i]=i;
+                    }
+                }
+                frame=session.frame(new Surface(compact,indices),yaw,partial);
                 if(frame!=null && mapping!=null)frame=frame.expand(mapping);
-                if(frame!=null && session.repeatedBody()){
+                if(frame!=null && (session.repeatedBody() || session.dynamic())){
                     firstBody=xyz;
                     firstFrame=frame;
                 }

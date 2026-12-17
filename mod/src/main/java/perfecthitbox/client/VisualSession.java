@@ -16,6 +16,7 @@ import perfecthitbox.*;
  * per instance and never uses geometry from a prior resource generation. */
 public final class VisualSession {
     private static final Map<EntityType<?>,PoseProfile> profiles=new IdentityHashMap<>();
+    private static final Map<EntityType<?>,Integer> selectors=new IdentityHashMap<>();
     private static final Map<Mob,VisualSession> sessions=new WeakHashMap<>();
     private record Key(EntityType<?> type,int state){}
     private static final Map<Key,PoseProfile> transitions=new HashMap<>();
@@ -38,8 +39,9 @@ public final class VisualSession {
         if(cubes==null)cubes=new AlignedCubes();
         return cubes;
     }
+    boolean dynamic(){return profile.dynamics()!=null;}
     boolean repeatedBody(){return profile.repeatedBody();}
-    boolean accepts(int corners){return profile.visualCopies(corners)>0;}
+    boolean accepts(int corners){return dynamic()?profile.dynamics().accepts(corners):profile.visualCopies(corners)>0;}
     boolean translationOnly(){return pulse.active();}
     VisualPulse.Bounds bounds(){return pulse.bounds();}
     Surface quickTarget(double yaw,float partial){
@@ -73,7 +75,7 @@ public final class VisualSession {
     boolean[] requiredCorners(){
         // Pulse detection needs the whole unmodified body until it either
         // enrolls its own parts or permanently leaves alignment to the fit.
-        if(profile.moving() && !pulse.done())return null;
+        if(profile.dynamics()!=null || profile.moving() && !pulse.done())return null;
         return pulse.active()?pulse.requiredCorners():alignment.requiredCorners();
     }
 
@@ -85,8 +87,8 @@ public final class VisualSession {
         height=mob.getBbHeight();
     }
 
-    static void clear(){profiles.clear();transitions.clear();sessions.clear();received=units=0;}
-    public static void reload(){sessions.clear();profiles.clear();transitions.clear();}
+    static void clear(){profiles.clear();selectors.clear();transitions.clear();sessions.clear();received=units=0;}
+    public static void reload(){sessions.clear();profiles.clear();selectors.clear();transitions.clear();}
     public static void receive(VisualSync.Reference msg,Player player){
         Minecraft mc=Minecraft.getInstance();
         var conn=mc.getConnection();
@@ -95,13 +97,17 @@ public final class VisualSession {
                 || received>=VisualSync.LIMIT)return;
         received++;
         var type=BuiltInRegistries.ENTITY_TYPE.getOptional(msg.id()).orElse(null);
-        if(type==null || msg.state() < -1 || msg.state()>65535)return;
+        if(type==null || msg.state() < -256 || msg.state()>65535)return;
         try{
             PoseProfile profile;
-            if(msg.state()==-1){
+            if(msg.state()<0){
                 if(profiles.containsKey(type))return;
                 profile=PoseProfile.read(msg.data());
                 if(!profile.visualCandidate() || profile.cost()>2000000-units)return;
+                if(msg.state() < -1){
+                    if(profile.dynamics()==null)return;
+                    selectors.put(type,-2-msg.state());
+                }
                 profiles.put(type,profile);
             }else{
                 var base=profiles.get(type);
@@ -121,6 +127,8 @@ public final class VisualSession {
         var profile=profiles.get(mob.getType());
         if(profile==null || mob.isRemoved() || !mob.isAddedToLevel() || mob.isPassenger() || mob.isBaby()
                 || mob.level()!=Minecraft.getInstance().level || mob.level().getEntity(mob.getId())!=mob)return null;
+        Integer selector=selectors.get(mob.getType());
+        if(selector!=null && ModelScale.flag(mob,selector))return null;
         var session=sessions.computeIfAbsent(mob,key->new VisualSession(key,profile));
         return (session.tried && session.alignment==null && (!profile.moving() || !session.pulse.active() && !session.pulse.needsSample(Math.max(0,mob.tickCount-1)))) || session.width!=mob.getBbWidth()
                 || session.height!=mob.getBbHeight()?null:session;
@@ -131,6 +139,11 @@ public final class VisualSession {
         double head=Mth.wrapDegrees(Mth.rotLerp(partial,mob.yHeadRotO,mob.yHeadRot)-yaw);
         double pitch=Mth.lerp(partial,mob.xRotO,mob.getXRot());
         int elapsed=Math.max(0,mob.tickCount-1);
+        if(profile.dynamics()!=null){
+            var d=profile.dynamics();
+            if(local==null || !d.accepts(local.indices().length))return null;
+            return d.frame(local,reference(mob,head,pitch,elapsed));
+        }
         if(!tried){
             tried=true;
             alignment=profile.align(local,width,height,head,pitch,elapsed);

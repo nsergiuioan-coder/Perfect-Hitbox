@@ -35,11 +35,19 @@ public final class RemoteMotion {
         return estimate(now,tracked,frames,px,py,pz,0);
     }
     public Vec estimate(int now,int tracked,int[] frames,double px,double py,double pz,double width){
-        return replay(now,tracked,frames,px,py,pz,width,null,false,Double.NaN);
+        return replay(now,tracked,frames,px,py,pz,width,null,false,Double.NaN).position();
     }
 
     /** Only for a fresh single-use receipt already accepted by FrameSync. */
     public Vec confirmed(int now,int tracked,int[] frames,double px,double py,double pz,double width,double delay){
+        return adjudicate(now,tracked,frames,px,py,pz,width,delay).position();
+    }
+
+    /** Absent history permits live checks. A reconstructed location that
+     * violates the motion budget must never be replaced by a live hit. */
+    public record Replay(Vec position,boolean rejected){}
+    private static final Replay ABSENT=new Replay(null,false), REJECTED=new Replay(null,true);
+    public Replay adjudicate(int now,int tracked,int[] frames,double px,double py,double pz,double width,double delay){
         return replay(now,tracked,frames,px,py,pz,width,null,false,delay);
     }
 
@@ -50,19 +58,19 @@ public final class RemoteMotion {
                 frames[0]<tracked || frames[0]>tracked+1 || last-count+1>tracked+1 || observed==null)return null;
         float[] state=new float[2];
         // This query may only reproduce the position already approved for this attack.
-        Vec pos=replay(now,tracked,frames,px,py,pz,width,state,flying,3);
+        Vec pos=replay(now,tracked,frames,px,py,pz,width,state,flying,3).position();
         if(pos==null || far(pos.x()-observed.x(),pos.y()-observed.y(),pos.z()-observed.z(),.002))return null;
         return new Walk(state[0],state[1]);
     }
 
-    private Vec replay(int now,int tracked,int[] frames,double px,double py,double pz,double width,float[] state,boolean flying,double delay){
+    private Replay replay(int now,int tracked,int[] frames,double px,double py,double pz,double width,float[] state,boolean flying,double delay){
         if(count<3 || now-last<0 || now-last>1 || frames==null ||
-            far(px-ax,py-ay,pz-az,.70))return null;
+            far(px-ax,py-ay,pz-az,.70))return ABSENT;
         int from=Math.max(tracked,last-count+1),prev=from-1,steps=0,seen=0,first=0;
         double x=0,y=0,z=0;
         for(int tick:frames){
             if(tick<from)continue;
-            if(tick<prev || tick>last || tick-prev>SIZE)return null;
+            if(tick<prev || tick>last || tick-prev>SIZE)return ABSENT;
             int k=Math.floorMod(tick,SIZE)*3;
             if(seen++==0){
                 first=tick;
@@ -85,10 +93,11 @@ public final class RemoteMotion {
             }
             prev=tick;
         }
-        if(seen<3 || now-prev>5)return null;
+        if(seen<3)return ABSENT;
+        if(now-prev>5)return REJECTED;
         if(far(px-x,py-y,pz-z,.90)){
             if(!(width>0) || !Double.isFinite(width) || smooth<Math.max(last-prev+3,last-first)
-                    || far(px-ax,py-ay,pz-az,.25) || far(px-x,py-y,pz-z,1.25))return null;
+                    || far(px-ax,py-ay,pz-az,.25) || far(px-x,py-y,pz-z,1.25))return REJECTED;
             boolean broad=width>1.5 && !far(px-x,py-y,pz-z,width*.625);
             if(!broad){
                 // Do not charge the vanilla interpolation lag to the network.
@@ -102,11 +111,11 @@ public final class RemoteMotion {
                         last==now && !far(ax-sx,ay-sy,az-sz,.90);
                 if(!(delay>=0 && delay<=3) || age>4 || age>Math.ceil(delay)+1 ||
                         seen<12 || prev-first<10 || !withinNetwork ||
-                        far(sx-x,sy-y,sz-z,.70))return null;
+                        far(sx-x,sy-y,sz-z,.70))return REJECTED;
             }
         }
         // A stationary observer still has a valid animation clock.
-        if(!far(px-x,py-y,pz-z,.0005))return new Vec(px,py,pz);
-        return new Vec(x,y,z);
+        if(!far(px-x,py-y,pz-z,.0005))return new Replay(new Vec(px,py,pz),false);
+        return new Replay(new Vec(x,y,z),false);
     }
 }

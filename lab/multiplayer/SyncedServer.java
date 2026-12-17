@@ -198,6 +198,27 @@ public class SyncedServer extends SyncGrid {
     }
 
     private static void grid(ServerPlayer player)throws Exception{
+        if(!Boolean.getBoolean("lab.solo")){measureGrid(player);return;}
+        // Shape-only lab control. Preserve attachments, actor state and
+        // geometry. Restore other actors before the next game tick.
+        var hidden=new ArrayList<Mob>();
+        var ids=new ArrayList<String>();
+        try{
+            for(var entity:player.serverLevel().getAllEntities()){
+                if(entity instanceof Mob other && other!=actor && !other.isInvisible()){
+                    hidden.add(other);
+                    ids.add(BuiltInRegistries.ENTITY_TYPE.getKey(other.getType()).toString());
+                    other.setInvisible(true);
+                }
+            }
+            row.put("hiddenDuringGrid",ids);
+            measureGrid(player);
+        }finally{
+            for(Mob other:hidden)other.setInvisible(false);
+        }
+    }
+
+    private static void measureGrid(ServerPlayer player)throws Exception{
         var range=player.getAttribute(Attributes.ENTITY_INTERACTION_RANGE);
         double initial=range.getBaseValue();
         var rows=new ArrayList<Map<String,Object>>();

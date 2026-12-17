@@ -178,6 +178,13 @@ public class SyncedClient extends SyncGrid {
                             var displayed=displayed(mc);
                             record.put("displayedFaces",displayed.faceCount());
                             record.put("displayedVsClick",displacement(displayed,mesh));
+                            int n=mesh.indices().length;
+                            if(n>0 && displayed.indices().length==2*n){
+                                var first=new Surface(displayed.xyz(),java.util.Arrays.copyOf(displayed.indices(),n));
+                                var second=new Surface(displayed.xyz(),java.util.Arrays.copyOfRange(displayed.indices(),n,2*n));
+                                record.put("firstPassVsClick",displacement(first,mesh));
+                                record.put("secondPassVsClick",displacement(second,mesh));
+                            }
                             record.put("displayedVsOriginal",displacement(displayed,unmodified));
                         }
                         if(noise){

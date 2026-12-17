@@ -19,11 +19,11 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 public final class VisualSync {
     public static final boolean ENABLED=Boolean.getBoolean("perfecthitbox.visualSync");
     public static final int LIMIT=32;
-    private static final Map<ResourceLocation,byte[]> references=new HashMap<>();
+    private static final Map<ResourceLocation,Reference> references=new HashMap<>();
     private static final Map<ServerGamePacketListenerImpl,Set<Key>> sent=new WeakHashMap<>();
     private record Key(ResourceLocation id,int state){}
     public record Reference(ResourceLocation id,int state,byte[] data) implements CustomPacketPayload {
-        public static final Type<Reference> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","visual3"));
+        public static final Type<Reference> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","visual4"));
         public Type<Reference> type(){return TYPE;}
     }
     static void register(PayloadRegistrar reg){
@@ -37,20 +37,23 @@ public final class VisualSync {
     static void installed(ResourceLocation id,PoseBundle bundle,byte[] data){
         if(!ENABLED)return;
         references.remove(id);
-        if(bundle.choices().isEmpty() && bundle.base().visualCandidate() && data.length<=PoseProfile.MAX_BYTES
-                && references.size()<LIMIT)references.put(id,data.clone());
+        if(references.size()>=LIMIT)return;
+        byte[] base=bundle.visualBase(data);
+        // Negative states reserve -1 for unconditional base references and
+        // -2 through -256 for a base suspended by a boolean selector.
+        if(base!=null)references.put(id,new Reference(id,-2-bundle.selector(),base));
     }
     @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOW) public static void track(PlayerEvent.StartTracking event){
         if(!(event.getEntity() instanceof ServerPlayer player) || !(event.getTarget() instanceof Mob mob)
                 || references.isEmpty())return;
         var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
-        byte[] data=references.get(id);
+        var data=references.get(id);
         var conn=player.connection;
         if(data==null || conn.getConnection().isMemoryConnection() || !conn.hasChannel(Reference.TYPE)
                 || !conn.hasChannel(PerfectHitbox.Combat.TYPE))return;
         var ids=sent.computeIfAbsent(conn,k->new HashSet<>());
         if(ids.size()<LIMIT && ids.add(new Key(id,-1)))
-            PacketDistributor.sendToPlayer(player,new Reference(id,-1,data));
+            PacketDistributor.sendToPlayer(player,data);
         int state=Transitions.state(mob);
         var key=new Key(id,state);
         if(ids.size()>=LIMIT || ids.contains(key))return;

@@ -262,11 +262,11 @@ public final class GuardRemoteServer {
                 snap=snapshot(player,delay);
                 if (!first.sawAttackEcho()) throw new IllegalStateException("Client did not send its attack echo");
                 if (delay>=0 && snap.armed() && snap.history()!=null)
-                    point=(perfecthitbox.Vec)estimate.invoke(null,player,target,delay,snap.history());
+                    point=positionOf(estimate.invoke(null,player,target,delay,snap.history()));
             } catch (NoSuchMethodException legacy) {
                 var estimate=perfecthitbox.Melee.class.getDeclaredMethod("estimate",ServerPlayer.class,Mob.class,double.class);
                 estimate.setAccessible(true);
-                if (delay>=0) point=(perfecthitbox.Vec)estimate.invoke(null,player,target,delay);
+                if (delay>=0) point=positionOf(estimate.invoke(null,player,target,delay));
             }
             if (point!=null) shift=target.position().distanceTo(new Vec3(point.x(),point.y(),point.z()));
         } catch (ClassNotFoundException oldVersion) { /* 0.5.20 baseline */ }
@@ -311,11 +311,16 @@ public final class GuardRemoteServer {
     private static boolean eligible, liveHit, correctedHit, sameTick, consumed;
     private static double shift, remainingShift, delayTicks, rtt, startDx, estimatedDx;
 
+    private static perfecthitbox.Vec positionOf(Object value) throws Exception {
+        if(value==null || value instanceof perfecthitbox.Vec)return (perfecthitbox.Vec)value;
+        return (perfecthitbox.Vec)value.getClass().getMethod("position").invoke(value);
+    }
+
     private static Vec3 estimateAt(ServerPlayer player,double delay,int[] history) throws Exception {
         var estimate=perfecthitbox.Melee.class.getDeclaredMethod("estimate",ServerPlayer.class,Mob.class,
             double.class,int[].class);
         estimate.setAccessible(true);
-        var point=(perfecthitbox.Vec)estimate.invoke(null,player,target,delay,history);
+        var point=positionOf(estimate.invoke(null,player,target,delay,history));
         return point==null?null:new Vec3(point.x(),point.y(),point.z());
     }
 

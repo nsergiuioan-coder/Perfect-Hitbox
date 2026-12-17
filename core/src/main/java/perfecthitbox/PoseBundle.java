@@ -126,6 +126,20 @@ public record PoseBundle(PoseProfile base,List<Choice> choices) {
         return new PoseBundle(base,choices);
     }
 
+    /** Extract only the base of an already validated pair with a boolean
+     * selector. Never send variant payloads on the visual channel. */
+    public byte[] visualBase(byte[] wire){
+        if(!base.visualCandidate())return null;
+        if(choices.isEmpty())return wire.length<=PoseProfile.MAX_BYTES?wire.clone():null;
+        if(base.dynamics()==null || choices.size()!=1 || selector()<0 || selector()>=BABY ||
+                wire.length<8 || format(wire)!=PAIR)return null;
+        var in=ByteBuffer.wrap(wire);
+        int size=Short.toUnsignedInt(in.getShort(6));
+        if(Short.toUnsignedInt(in.getShort(4))!=selector() || size==0 || size>PoseProfile.MAX_BYTES ||
+                size>=wire.length-8)return null;
+        return java.util.Arrays.copyOfRange(wire,8,8+size);
+    }
+
     private static void checkChoice(int selector,long key,int[] selectors,long[] keys,int index) throws IOException {
         if(!valid(selector,key))throw new IOException("Invalid selector or key");
         for(int i=0;i<index;i++)
