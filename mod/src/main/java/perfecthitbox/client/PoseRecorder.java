@@ -10,6 +10,7 @@ import perfecthitbox.*;
 final class PoseRecorder {
     private final Mob prototype;
     private final int state;
+    private final DefaultGear gear;
     private Mob current;
     private final short[][][] frames=new short[9][MotionCurves.TICKS][];
     private final short[][] delayed=new short[4][];
@@ -42,15 +43,20 @@ final class PoseRecorder {
         this(mob,PoseBundle.NONE);
     }
     PoseRecorder(Mob mob,int state){
+        this(mob,state,null);
+    }
+    PoseRecorder(Mob mob,int state,DefaultGear gear){
         prototype=mob;
         this.state=state;
+        this.gear=gear;
         if(state==PoseBundle.NONE && ModelScale.canVary(mob))scales=new UniformScale.Sample[4];
     }
     boolean canBranch(){return scaleField<0;}
     private Mob create(Minecraft mc) throws IOException {
         var m=(Mob)prototype.getType().create(mc.level);
         if(m==null || m.isAddedToLevel())throw new IOException("Missing detached prototype");
-        if(state!=PoseBundle.NONE && !ModelScale.enable(m,state))throw new IOException("Unsupported state");
+        if(state!=PoseBundle.NONE && !(gear==null?ModelScale.enable(m,state):gear.apply(m)))
+            throw new IOException("Unsupported state");
         return m;
     }
 
@@ -157,7 +163,18 @@ final class PoseRecorder {
         return record(mc,m);
     }
 
+    private RetainedAngles retention;
+
     boolean advance(Minecraft mc) throws IOException {
+        if(retention!=null){
+            // Optional probe: one draw per credit. Keep all nine original
+            // angles untouched if this renderer cannot be sampled again.
+            try{return retention.observe(sample(mc,0,retention.angle(),retention.age()));}
+            catch(IOException | RuntimeException | LinkageError unsupported){
+                retention=null;
+                return true;
+            }
+        }
         if(recovering!=null){
             // Some models only initialize bone transforms after a full render.
             // Do not tick or insert the detached entity into the level.
@@ -281,6 +298,11 @@ final class PoseRecorder {
             bodyFrames=new short[BodyRotation.COUNT][];
             return false;
         }
+        if(state==PoseBundle.NONE && !view && !bends && rotates && !prime && !clip &&
+                budget==null && scaleField<0 && !prototype.isMultipartEntity()){
+            retention=RetainedAngles.probe(frames);
+            return retention==null;
+        }
         return true;
     }
 
@@ -352,6 +374,8 @@ final class PoseRecorder {
     }
     byte[] encode() throws IOException {
         var data=geometry();
+        if(retention!=null && retention.confirmed() && data.length<=PoseProfile.MAX_BYTES-4)
+            return PoseProfile.withInitialAngles(data);
         return scaleField<0?data:PoseProfile.scaled(data,scaleField);
     }
     private byte[] geometry() throws IOException {

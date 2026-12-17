@@ -11,9 +11,10 @@ public final class PoseProfile {
     private final MotionCurves curves;
     private final BodyRotation body;
     private final double extent;
-    private final boolean rotates,view;
+    private final boolean rotates,view,initialAngles;
     private final int scaleField;
     private static final int SCALE_HEADER=0x50485331;
+    private static final int INITIAL_HEADER=0x50485231; // PHR1
     private static final int ID_HEADER=0x50484931, ID_BYTES=13;
     private final IdMotion idMotion;
     private record Sample(double head,double pitch,double time,Surface mesh) {}
@@ -26,9 +27,10 @@ public final class PoseProfile {
         this(curves,rotates,view,scaleField,null);
     }
     private PoseProfile(MotionCurves curves,boolean rotates,boolean view,int scaleField,BodyRotation body) {
-        this(curves,rotates,view,scaleField,body,null);
+        this(curves,rotates,view,scaleField,body,null,false);
     }
-    private PoseProfile(MotionCurves curves,boolean rotates,boolean view,int scaleField,BodyRotation body,IdMotion idMotion) {
+    private PoseProfile(MotionCurves curves,boolean rotates,boolean view,int scaleField,BodyRotation body,IdMotion idMotion,boolean initialAngles) {
+        this.initialAngles=initialAngles;
         this.idMotion=idMotion;
         this.body=body;
         this.scaleField=scaleField;
@@ -56,12 +58,21 @@ public final class PoseProfile {
      * from the authoritative entity at the time of each collision query. */
     public static byte[] scaled(byte[] encoded,int field) throws IOException {
         var base=read(encoded);
-        if(field<0 || field>254 || encoded.length>MAX_BYTES-5 || base.scaleField()!=-1 || base.idMotion!=null)
+        if(field<0 || field>254 || encoded.length>MAX_BYTES-5 || base.scaleField()!=-1 || base.idMotion!=null || base.initialAngles)
             throw new IOException("Invalid scale binding");
         return java.nio.ByteBuffer.allocate(encoded.length+5).putInt(SCALE_HEADER)
             .put((byte)field).put(encoded).array();
     }
     public int scaleField(){return scaleField;}
+    public boolean retainsInitialAngles(){return initialAngles;}
+    /** Keep the full set of angles for use outside the initial physical state.
+     * The server derives the initial orientation from pairing, never the wire. */
+    public static byte[] withInitialAngles(byte[] encoded)throws IOException{
+        if(encoded.length>MAX_BYTES-4)throw new IOException("Initial angle payload size");
+        var wrapped=java.nio.ByteBuffer.allocate(encoded.length+4).putInt(INITIAL_HEADER).put(encoded).array();
+        read(wrapped);
+        return wrapped;
+    }
     public IdMotion idMotion(){return idMotion;}
     public static byte[] withIdMotion(byte[] data,IdMotion motion)throws IOException{
         if(motion==null || data.length>MAX_BYTES-ID_BYTES)throw new IOException("Invalid ID motion payload");
@@ -73,6 +84,8 @@ public final class PoseProfile {
     public static PoseProfile read(byte[] data) throws IOException {
         if(data.length>MAX_BYTES)throw new IOException("Payload size");
         int field=-1,offset=0;
+        boolean initial=data.length>=4 && java.nio.ByteBuffer.wrap(data).getInt()==INITIAL_HEADER;
+        if(initial)offset=4;
         IdMotion motion=null;
         if(data.length>=ID_BYTES && java.nio.ByteBuffer.wrap(data).getInt()==ID_HEADER){
             var input=java.nio.ByteBuffer.wrap(data);
@@ -88,7 +101,7 @@ public final class PoseProfile {
         var source=new ByteArrayInputStream(data,offset,data.length-offset);
         try(var in=new DataInputStream(new BufferedInputStream(new InflaterInputStream(source)))){
             int format=in.readInt();
-            if(format==BodyRotation.FORMAT && motion==null)return new PoseProfile(null,true,false,field,BodyRotation.read(in));
+            if(format==BodyRotation.FORMAT && motion==null && !initial)return new PoseProfile(null,true,false,field,BodyRotation.read(in));
             if(format<0x50485034 || format>SharedMotion.FORMAT)throw new IOException("Unknown pose format");
             boolean rotates=in.readBoolean();
             boolean view=in.readBoolean();
@@ -98,7 +111,8 @@ public final class PoseProfile {
             var curves=MotionCurves.read(in,n,format);
             if(view && curves.step==0)throw new IOException("Empty view profile");
             if(motion!=null && (view || curves.step==0 || !curves.ageDriven))throw new IOException("Invalid ID sequence");
-            return new PoseProfile(curves,rotates,view,field,null,motion);
+            if(initial && (!rotates || view || curves.step!=0))throw new IOException("Invalid initial angle base");
+            return new PoseProfile(curves,rotates,view,field,null,motion,initial);
         }
     }
     public int cost(){return body==null?curves.cost():body.cost();}

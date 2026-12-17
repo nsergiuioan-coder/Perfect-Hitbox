@@ -15,8 +15,8 @@ cli.add_argument("--manifest",type=Path,help="Text file with one entity ID per l
 cli.add_argument("--expand",action="store_true")
 cli.add_argument("--continuous",action="store_true",help="Render all simulated ticks 1..42, measuring every seventh tick")
 cli.add_argument("--control",action="store_true",help="Also measure the base profile on the identical actor (alpha.17+)")
-cli.add_argument("--import-list",type=Path,help="Files to omit and rebuild via temporary localhost DevPlayer operator (v9)")
-cli.add_argument("--generation",choices=("6","7","8","9"),help="Cache generation for raw profiles, e.g. --generation 9")
+cli.add_argument("--import-list",type=Path,help="Files to omit and rebuild via temporary localhost DevPlayer operator (v10)")
+cli.add_argument("--generation",choices=("6","7","8","9","10"),help="Cache generation for raw profiles, e.g. --generation 10")
 cli.add_argument("--seed",type=int,default=424242)
 cli.add_argument("--settle",type=int,default=0,choices=range(7),help="Allow initial entity ticks before freezing")
 cli.add_argument("--check",action="store_true")
@@ -37,7 +37,7 @@ else:
         "goblins_tyranny:bard","mowziesmobs:naga","upgrade_aquatic:flare","upgrade_aquatic:thrasher"]
 
 if not 1<=len(ids)<=500:cli.error("Need 1 to 500 IDs")
-generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9") else "poses-v9"
+generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9","poses-v10") else "poses-v10"
 if a.generation:generation="poses-v"+a.generation
 inputs={generation:a.cache.resolve(strict=True)}
 counts={k:len(list(v.glob("*.ph"))) for k,v in inputs.items()}
@@ -146,14 +146,14 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
         save(out/(home.name+"-mods.json"),{f.name:sha(f)for f in mods.glob("*.jar")})
     missing=set(a.import_list.read_text().splitlines()) if a.import_list else set()
     if missing:
-        if not missing<={f.name for f in inputs["poses-v9"].glob("*.ph")}:raise ValueError("Unknown input profile")
+        if not missing<={f.name for f in inputs["poses-v10"].glob("*.ph")}:raise ValueError("Unknown input profile")
         (p/"missing").write_text("\n".join(sorted(missing)))
         save(out/"omitted.json",sorted(missing))
     for key,source in inputs.items():
         dst=game/"config/perfecthitbox"/key
         dst.mkdir(parents=True)
         for profile in source.glob("*.ph"):
-            if key!="poses-v9" or profile.name not in missing:shutil.copy(profile,dst)
+            if key!="poses-v10" or profile.name not in missing:shutil.copy(profile,dst)
     (p/"ids").write_text("\n".join(ids))
     (game/"server.properties").write_text("server-ip=127.0.0.1\nserver-port=0\n")
     (client/"options.txt").write_text("version:3465\nrenderDistance:4\nmaxFps:60\nfullscreen:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\ntutorialStep:none\nonboardAccessibility:false\nskipMultiplayerWarning:true\n")
@@ -183,7 +183,7 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
         if missing:
             (out/"imported").mkdir(exist_ok=True)
             for name in missing:
-                file=game/"config/perfecthitbox/poses-v9"/name
+                file=game/"config/perfecthitbox/poses-v10"/name
                 if file.exists():shutil.copy(file,out/"imported")
         for path in p.glob("mesh*.bin"):shutil.copy(path,out/"samples")
         print("Logs and diagnostics",out,flush=True)

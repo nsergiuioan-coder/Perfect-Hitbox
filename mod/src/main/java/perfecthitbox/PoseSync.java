@@ -97,7 +97,8 @@ public final class PoseSync {
     @SubscribeEvent public static void stop(ServerStoppedEvent event){clear();}
     @SubscribeEvent public static void start(ServerStartedEvent event){
         clear();
-        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v9");
+        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v10");
+        Path last=directory.resolveSibling("poses-v9");
         Path recent=directory.resolveSibling("poses-v8");
         Path prior=directory.resolveSibling("poses-v7");
         Path previous=directory.resolveSibling("poses-v6");
@@ -113,7 +114,8 @@ public final class PoseSync {
         // Keep a valid older pose available until the first authorized
         // refresh. Give the current generation priority in the memory budget.
         for(var id:types){
-            if(!poses.containsKey(id) && (restore(id,recent.resolve(file(id).getFileName())) ||
+            if(!poses.containsKey(id) && (restore(id,last.resolve(file(id).getFileName())) ||
+                    restore(id,recent.resolve(file(id).getFileName())) ||
                     restore(id,prior.resolve(file(id).getFileName())) ||
                     restore(id,previous.resolve(file(id).getFileName())) ||
                     restore(id,older.resolve(file(id).getFileName()))))
@@ -139,6 +141,10 @@ public final class PoseSync {
     static PoseProfile get(ResourceLocation id,Mob mob){
         var bundle=poses.get(id);
         if(bundle==null)return null;
+        if(bundle.selector()==PoseBundle.EQUIPMENT){
+            try{return bundle.select(EquipmentKey.of(mob)==bundle.equipment());}
+            catch(RuntimeException | LinkageError unavailable){return bundle.base();}
+        }
         return bundle.select(bundle.alternate()!=null && ModelScale.flag(mob,bundle.selector()));
     }
     static double scale(Mob mob){

@@ -93,7 +93,7 @@ def fixtures(a, launch, work):
         shutil.copyfile(a.jar, mods/a.jar.name)
         if sha(mods/a.jar.name) != a.digest:
             raise RuntimeError("Product changed during staging")
-        generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8") else "poses-v9"
+        generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9") else "poses-v10"
         target = game/"config/perfecthitbox"/generation
         target.mkdir(parents=True)
         for f in a.profiles:

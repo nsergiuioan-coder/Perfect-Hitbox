@@ -7,6 +7,20 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PoseBundleTest {
+    @Test void equipmentRequiresAnExplicitNonemptyKey() throws Exception {
+        var wire=PoseBundle.packEquipment(plain(),Long.MIN_VALUE,animated());
+        var bundle=PoseBundle.read(wire);
+        assertEquals(Long.MIN_VALUE,bundle.equipment());
+        assertEquals(PoseBundle.EQUIPMENT,bundle.selector());
+        assertTrue(bundle.select(true).moving());
+        assertThrows(IOException.class,()->PoseBundle.packEquipment(plain(),0,animated()));
+        ByteBuffer.wrap(wire).putLong(8,0);
+        assertThrows(IOException.class,()->PoseBundle.read(wire));
+        for(int size=8;size<=16;size++){
+            byte[] truncated=Arrays.copyOf(wire,size);
+            assertThrows(IOException.class,()->PoseBundle.read(truncated));
+        }
+    }
     private static byte[] plain() throws IOException {
         var frames=new Surface[PoseProfile.FRAMES];
         Arrays.fill(frames,new Surface(new double[]{0,0,0, 1,0,0, 0,1,0},new int[]{0,1,2}));
@@ -44,7 +58,7 @@ class PoseBundleTest {
 
     @Test void selectionPreservesMotionAndChargesBothProfiles() throws IOException {
         byte[] base=plain(),alt=animated();
-        for(int selector:new int[]{0,17,254,PoseBundle.BABY}){
+        for(int selector:new int[]{0,17,254,PoseBundle.BABY,256,273,510}){
             byte[] packed=PoseBundle.pack(base,selector,alt);
             assertArrayEquals(wire(base,selector,alt),packed);
             var bundle=PoseBundle.read(packed);
@@ -60,9 +74,24 @@ class PoseBundleTest {
         }
     }
 
+    @Test void byteFlagsNeverAliasLegacyBooleanOrBabySelectors() throws IOException {
+        byte[] base=plain();
+        assertEquals(255,PoseBundle.BABY);
+        assertEquals(256,PoseBundle.BYTE_FLAG);
+        assertEquals(510,PoseBundle.LAST_BYTE_FLAG);
+        for(int id:new int[]{0,17,254}){
+            var legacy=PoseBundle.read(wire(base,id,base));
+            int selector=PoseBundle.BYTE_FLAG+id;
+            var paired=PoseBundle.read(PoseBundle.pack(base,selector,base));
+            assertEquals(id,legacy.selector());
+            assertEquals(id,paired.selector()-PoseBundle.BYTE_FLAG);
+            assertTrue(paired.selector()>PoseBundle.BABY);
+        }
+    }
+
     @Test void rejectsInvalidSelectorsLengthsAndTruncation() throws IOException {
         byte[] base=plain(),valid=wire(base,0,base);
-        for(int selector:new int[]{PoseBundle.NONE,-2,256,65535}){
+        for(int selector:new int[]{PoseBundle.NONE,-2,511,512,65535}){
             assertThrows(IOException.class,()->PoseBundle.pack(base,selector,base));
             assertThrows(IOException.class,()->PoseBundle.read(wire(base,selector,base)));
         }

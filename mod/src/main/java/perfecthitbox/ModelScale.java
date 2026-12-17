@@ -3,6 +3,7 @@ package perfecthitbox;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import net.minecraft.network.syncher.EntityDataSerializer;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.Entity;
@@ -49,19 +50,32 @@ public final class ModelScale {
     }
 
     @SuppressWarnings("unchecked")
-    private static SynchedEntityData.DataItem<Boolean> booleanItem(SynchedEntityData.DataItem<?>[] items,int id){
+    private static <T> SynchedEntityData.DataItem<T> field(SynchedEntityData.DataItem<?>[] items,int id,
+            EntityDataSerializer<T> serializer,Class<T> type){
         if(id<first() || id>254 || id>=items.length)return null;
         var item=items[id];
         if(item==null || item.getAccessor().id()!=id ||
-           item.getAccessor().serializer()!=EntityDataSerializers.BOOLEAN ||
-           !(item.getValue() instanceof Boolean))return null;
-        return (SynchedEntityData.DataItem<Boolean>)item;
+           item.getAccessor().serializer()!=serializer || !type.isInstance(item.getValue()))return null;
+        return (SynchedEntityData.DataItem<T>)item;
+    }
+
+    private static SynchedEntityData.DataItem<Boolean> booleanItem(SynchedEntityData.DataItem<?>[] items,int id){
+        return field(items,id,EntityDataSerializers.BOOLEAN,Boolean.class);
+    }
+
+    private static SynchedEntityData.DataItem<Byte> byteItem(SynchedEntityData.DataItem<?>[] items,int selector){
+        if(selector<PoseBundle.BYTE_FLAG || selector>PoseBundle.LAST_BYTE_FLAG)return null;
+        return field(items,selector-PoseBundle.BYTE_FLAG,EntityDataSerializers.BYTE,Byte.class);
     }
 
     /** Server selection reads only the current authoritative state. */
     public static boolean flag(Mob mob,int selector){
         if(selector==PoseBundle.NONE)return false;
         if(selector==PoseBundle.BABY)return mob.isBaby();
+        if(selector>=PoseBundle.BYTE_FLAG){
+            var item=byteItem(entries(mob),selector);
+            return item!=null && (item.getValue()&1)!=0;
+        }
         var item=booleanItem(entries(mob),selector);
         return item!=null && item.getValue();
     }
@@ -87,8 +101,8 @@ public final class ModelScale {
         }catch(NoSuchMethodException | SecurityException | LinkageError ignored){return false;}
     }
 
-    /** Probe only false flags on detached client prototypes. The semantic
-     * baby selector comes first so its own synchronized field cannot hide it. */
+    /** Preserve existing boolean priority and share the same probe budget
+     * with byte fields. Never reinterpret a nonzero byte on a prototype. */
     public static int[] states(Mob mob){
         if(!prototype(mob))return new int[0];
         var items=entries(mob);
@@ -100,17 +114,28 @@ public final class ModelScale {
             var item=booleanItem(items,i);
             if(item!=null && !item.getValue())found[n++]=i;
         }
+        for(int i=first();i<items.length && i<=254 && n<limit;i++){
+            int selector=PoseBundle.BYTE_FLAG+i;
+            var item=byteItem(items,selector);
+            if(item!=null && item.getValue()==0)found[n++]=selector;
+        }
         return Arrays.copyOf(found,n);
     }
 
     /** One throwaway client prototype per probe. Multipart entities only
-     * permit direct boolean writes with no callbacks or dimension refresh. */
+     * permit direct flag writes with no callbacks or dimension refresh. */
     public static boolean enable(Mob mob,int selector){
         if(selector==PoseBundle.NONE || !prototype(mob))return false;
         if(selector==PoseBundle.BABY){
             if(!canSetBaby(mob))return false;
             mob.setBaby(true);
             return mob.isBaby();
+        }
+        if(selector>=PoseBundle.BYTE_FLAG){
+            var item=byteItem(entries(mob),selector);
+            if(item==null || item.getValue()!=0)return false;
+            item.setValue((byte)1);
+            return true;
         }
         var item=booleanItem(entries(mob),selector);
         if(item==null || item.getValue())return false;

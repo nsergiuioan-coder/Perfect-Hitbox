@@ -128,7 +128,18 @@ public final class Melee {
         var r=stamp.reference();
         return trail==null || trail.path==null?Timing.LIVE:new Timing(trail.path.align(r.x,r.y,r.z),stamp,null);
     }
+    // The detached probe only established persistence in a dry, airborne,
+    // standing state. Leaving it ends this observation for every viewer.
+    private record InitialPose(PoseProfile profile,float width,float height) {
+        boolean matches(Mob mob,PoseProfile current){
+            return profile==current && width==mob.getBbWidth() && height==mob.getBbHeight() &&
+                !mob.isMultipartEntity() && !mob.isRemoved() && !mob.isInWaterOrBubble() &&
+                Transitions.state(mob)==(net.minecraft.world.entity.Pose.STANDING.ordinal()<<8);
+        }
+    }
+
     private static final class Trail {
+        InitialPose initial;
         TrackedMotion path;
         RemoteMotion remote;
         void reset(){if(path!=null)path.reset();if(remote!=null)remote.reset();}
@@ -141,7 +152,10 @@ public final class Melee {
     // destination transmitted by the game, including ticks without a packet.
     public static void sent(Mob mob,ServerEntity tracker){
         Trail trail=trails.get(mob);
-        if(trail==null || (trail.path==null && trail.remote==null))return;
+        if(trail==null)return;
+        if(trail.initial!=null && !trail.initial.matches(mob,PoseSync.get(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()),mob)))
+            trail.initial=null;
+        if(trail.path==null && trail.remote==null)return;
         if(mob.isPassenger() || mob.isMultipartEntity() || mob.isRemoved()){
             trail.reset();return;
         }
@@ -175,6 +189,8 @@ public final class Melee {
 
     private static final class Clock {
         final int tracked;
+        InitialPose initial;
+        float initialPitch;
         boolean observing;
         int origin,first,start;
         Clock(int tracked){this.tracked=tracked;origin=-1;}
@@ -203,6 +219,19 @@ public final class Melee {
             Clock prev=clocks.computeIfAbsent(player,k->new WeakHashMap<>()).put(mob,clock);
             var trail=trails.computeIfAbsent(mob,k->new Trail());
             if(prev==null || !prev.observing)trail.observers++;
+            var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
+            var base=PoseSync.get(id);
+            if(base!=null && base.retainsInitialAngles()){
+                var initial=trail.initial;
+                if(initial==null || initial.profile()!=base)
+                    initial=new InitialPose(base,mob.getBbWidth(),mob.getBbHeight());
+                if(initial.matches(mob,PoseSync.get(id,mob))){
+                    trail.initial=clock.initial=initial;
+                    // Spawn pitch uses the same byte quantization as the add
+                    // entity packet. LivingEntity starts with head == body.
+                    clock.initialPitch=(byte)Mth.floor(mob.getXRot()*256f/360f)*(360f/256f);
+                }else trail.initial=null;
+            }
             if(player.connection.getConnection().isMemoryConnection()){
                 if(trail.path==null)trail.path=new TrackedMotion();
             }else if(RemoteTimingServer.eligible(player) && player.connection.hasChannel(FrameSync.Echo.TYPE)){
@@ -242,6 +271,17 @@ public final class Melee {
                 var ray=new Ray(new Vec(local.x,local.y,local.z),
                     new Vec(direction.x,direction.y,direction.z),reach);
                 double head=Mth.wrapDegrees(mob.yHeadRot-mob.yBodyRot);
+                float pitch=mob.getXRot();
+                if(profile!=null && profile.retainsInitialAngles()){
+                    var tracked=clocks.get(player);
+                    Clock clock=tracked==null?null:tracked.get(mob);
+                    var trail=trails.get(mob);
+                    if(clock!=null && clock.initial!=null && trail!=null && trail.initial==clock.initial &&
+                            clock.initial.matches(mob,profile)){
+                        head=0;
+                        pitch=clock.initialPitch;
+                    }
+                }
                 int elapsed=0,first=1;
                 if(profile!=null && profile.moving()){
                     Clock clock=clocks.computeIfAbsent(player,k->new WeakHashMap<>()).computeIfAbsent(mob,k->new Clock(0));
@@ -270,7 +310,7 @@ public final class Melee {
                         profile=Transitions.lookup(mob,profile,elapsed,head);
                     }
                 }
-                double t=profile!=null ? profile.distance(ray,width,height,mob.yBodyRot,head,mob.getXRot(),elapsed,first,mob.getId())
+                double t=profile!=null ? profile.distance(ray,width,height,mob.yBodyRot,head,pitch,elapsed,first,mob.getId())
                     : PROFILES.distance(name,ray,width,height,mob.yBodyRot,head);
                 if(!(t<=reach))return null;
                 if(multipart){

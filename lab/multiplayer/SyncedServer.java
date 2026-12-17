@@ -55,6 +55,12 @@ class SyncGrid {
         r.put("pose",m.getPose().name());r.put("baby",m.isBaby());r.put("alive",m.isAlive());
         r.put("multipart",m.isMultipartEntity());r.put("pickable",m.isPickable());r.put("attackable",m.isAttackable());
         r.put("variant",Variants.identity(m));
+        if(!m.level().isClientSide()){
+            try{
+                var cls=Class.forName("perfecthitbox.EquipmentKey");
+                r.put("equipmentKey",cls.getMethod("of",Mob.class).invoke(null,m));
+            }catch(ReflectiveOperationException | LinkageError unavailable){}
+        }
         var values=new LinkedHashMap<String,Object>();
         try{
             var f=SynchedEntityData.class.getDeclaredField("itemsById");
@@ -284,7 +290,7 @@ public class SyncedServer extends SyncGrid {
                 if(state==-1){
                     boolean ready=true;
                     for(String file:Files.readAllLines(dir.resolve("missing"))){
-                        if(!Files.isRegularFile(Path.of("config/perfecthitbox/poses-v9",file)))ready=false;
+                        if(!Files.isRegularFile(Path.of("config/perfecthitbox/poses-v10",file)))ready=false;
                     }
                     if(!ready && h.getTick()<due)return;
                     server.getPlayerList().getOps().remove(player.getGameProfile());

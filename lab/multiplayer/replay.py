@@ -25,6 +25,8 @@ for r in rows(root/"rates.csv"):
     for a,b in zip(s["poses"],c["poses"],strict=True):
         m=a["before"]
         alt=m["baby"] if flag=="255" else m["synced"].get(flag,False)
+        if 256<=int(flag)<=510:alt=bool(m["synced"].get(str(int(flag)-256),0)&1)
+        if flag=="511":alt=m.get("equipmentKey",0)
         data.append([index,name,a["pose"],meta["file"],alt,m["entity"],m["tick"],m["width"],m["height"],
                      m["body"],m["head"],m["pitch"],a["reach"],a["mask"],b["mask"],step])
 with tempfile.TemporaryDirectory() as tmp:
