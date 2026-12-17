@@ -23,7 +23,7 @@ public final class VisualSync {
     private static final Map<ServerGamePacketListenerImpl,Set<Key>> sent=new WeakHashMap<>();
     private record Key(ResourceLocation id,int state){}
     public record Reference(ResourceLocation id,int state,byte[] data) implements CustomPacketPayload {
-        public static final Type<Reference> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","visual2"));
+        public static final Type<Reference> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","visual3"));
         public Type<Reference> type(){return TYPE;}
     }
     static void register(PayloadRegistrar reg){

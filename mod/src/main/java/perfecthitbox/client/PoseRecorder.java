@@ -23,6 +23,7 @@ final class PoseRecorder {
     private boolean ageDriven;
     private static final int[] IDS=IdMotion.probeIds();
     private short[][] idSamples;
+    private short[] firstStatic;
     private int idIndex;
     private int gap=2;
     private short[][][] sparse;
@@ -264,7 +265,7 @@ final class PoseRecorder {
         neutral=null;budget=null;current=null;ranking=null;positiveYaw=null;localYaw=null;
         moving=view=ageDriven=false;rotates=true;
         ageError=relativeError=0;sparse=null;gap=2;
-        idSamples=null;idIndex=0;
+        idSamples=null;idIndex=0;firstStatic=null;
         angle=-2;tick=0;
     }
     private boolean step(Minecraft mc) throws IOException {
@@ -284,6 +285,11 @@ final class PoseRecorder {
             else delayed[tick-1]=sample(mc,0,4,11+tick);
             if(++tick==5){
                 for(short[] s:delayed)if(!Arrays.equals(s,frames[4][0]))moving=true;
+                // The normal angular sweep records an independent neutral
+                // prototype at tick one. Preserve the matching original now,
+                // without another draw or changing any entity identifiers.
+                if(!moving && scaleField<0 && !clip && budget==null && state==PoseBundle.NONE &&
+                        !prototype.isMultipartEntity())firstStatic=frames[4][0];
                 angle=moving && scaleField<0 && !prototype.isMultipartEntity()?-3:-1;tick=0;
             }
         }else if(angle==-4){
@@ -404,6 +410,9 @@ final class PoseRecorder {
         }
         if(retention!=null && retention.confirmed() && data.length<=PoseProfile.MAX_BYTES-4)
             return PoseProfile.withInitialAngles(data);
+        if(firstStatic!=null && !moving && rotates && !view && !rigid && bodyFrames==null &&
+                !Arrays.equals(firstStatic,frames[4][0]))
+            return PoseProfile.markUnstable(data,new short[][]{firstStatic,frames[4][0]});
         if(idSamples!=null && ageDriven && rotates && !view && !rigid && !clip && budget==null &&
                 localYaw==null && scaleField<0 && state==PoseBundle.NONE)
             return PoseProfile.markUnstable(data,idSamples);

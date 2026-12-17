@@ -129,10 +129,17 @@ public final class Assembler {
     }
 
     private void face(int a, int b, int c) {
+        if (!preserveSlots && collapsed(xyz,a,b,c)) return;
+        append(a,b,c);
+    }
+
+    public static boolean collapsed(double[] xyz,int a,int b,int c) {
         int p = 3*a, q = 3*b, r = 3*c;
         double x = xyz[q]-xyz[p], y = xyz[q+1]-xyz[p+1], z = xyz[q+2]-xyz[p+2];
         double u = xyz[r]-xyz[p], v = xyz[r+1]-xyz[p+1], w = xyz[r+2]-xyz[p+2];
-        if (!preserveSlots && x*v == y*u && x*w == z*u && y*w == z*v) return;
+        return x*v == y*u && x*w == z*u && y*w == z*v;
+    }
+    private void append(int a,int b,int c) {
         if (used == slots) {
             slots = Math.max(12, 2*used);
             indices = Arrays.copyOfRange(indices, offset, offset+slots);

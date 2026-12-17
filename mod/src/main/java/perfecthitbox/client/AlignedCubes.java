@@ -34,18 +34,15 @@ final class AlignedCubes {
     ModelPart root;
     boolean fast;
 
-    boolean direct(VisualSession session,ModelPart.Cube cube,PoseStack.Pose pose,double yaw,float partial,float ox,float oy,float oz){
+    boolean direct(VisualSession session,ModelPart part,PoseStack.Pose pose,double yaw,float partial,float ox,float oy,float oz){
         if(pulse==null)return false;
         directAttempts++;
         try {
-            return pose.normal().isFinite() && pulse.ready(root,cube,pose.pose(),session.quickTarget(yaw,partial),yaw,ox,oy,oz);
+            return pose.normal().isFinite() && pulse.ready(root,part,pose.pose(),session.quickTarget(yaw,partial),yaw,ox,oy,oz);
         } catch(RuntimeException | LinkageError incompatible){return false;}
     }
 
-    boolean compile(ModelPart.Cube cube,PoseStack.Pose pose,VertexConsumer sink,int light,int overlay,int color){
-        pulse.draw(cube,pose,sink,light,overlay,color);
-        return true;
-    }
+    PoseStack.Pose part(ModelPart part,PoseStack.Pose pose){return pulse.part(part,pose);}
 
     boolean begin(){
         if(busy)return false;

@@ -30,6 +30,9 @@ public final class AlignedBuffer implements MultiBufferSource {
     private Pass pass;
     private RenderType selected;
     private boolean closed;
+    private double[] firstBody;
+    private VisualAlignment.Frame firstFrame;
+    private boolean copied;
 
     public AlignedBuffer(MultiBufferSource delegate,Mob mob,float partial,Matrix4f pose,VisualSession session){
         this.delegate=delegate;
@@ -43,21 +46,30 @@ public final class AlignedBuffer implements MultiBufferSource {
     }
 
     @Override public VertexConsumer getBuffer(RenderType type){
+        return buffer(delegate,type,false);
+    }
+
+    private VertexConsumer buffer(MultiBufferSource target,RenderType type,boolean layer){
         if(pass!=null && type==selected)return pass;
         if(pass!=null)finish();
-        var original=delegate.getBuffer(type);
-        if(closed || type.mode()!=VertexFormat.Mode.QUADS || type.format()!=DefaultVertexFormat.NEW_ENTITY ||
-            RenderPass.classify(type.name,RenderPass.BODY)!=RenderPass.BODY)return original;
+        var original=target.getBuffer(type);
+        var kind=RenderPass.classify(type.name,RenderPass.BODY);
+        boolean repeat=firstBody!=null && !copied;
+        if((closed || layer) && !repeat || type.mode()!=VertexFormat.Mode.QUADS ||
+                type.format()!=DefaultVertexFormat.NEW_ENTITY || kind==RenderPass.SKIP ||
+                kind!=RenderPass.BODY && !repeat && !session.repeatedBody())return original;
         selected=type;
         return pass=new Pass(original);
     }
 
     public MultiBufferSource layer(RenderLayer<?,?> layer){
         if(pass!=null)finish();
-        if(delegate instanceof ClickGeometry click)return click.layer(layer);
-        if(delegate instanceof Capture capture)return capture.layer(layer);
-        if(delegate instanceof DebugMesh debug)return debug.layer(layer);
-        return delegate;
+        MultiBufferSource target=delegate instanceof ClickGeometry click?click.layer(layer):
+                delegate instanceof Capture capture?capture.layer(layer):
+                delegate instanceof DebugMesh debug?debug.layer(layer):delegate;
+        if(firstBody==null || copied || Capture.layerKind(layer)==RenderPass.SKIP)return target;
+        MultiBufferSource next=type->buffer(target,type,true);
+        return target instanceof LayerBuffers item?new LayerBuffers(next,item.heldItem()):next;
     }
 
     public void finish(){
@@ -71,15 +83,18 @@ public final class AlignedBuffer implements MultiBufferSource {
     private static final int CAP=2*PoseProfile.MAX_FACES;
     private static final int STRIDE=18,FLAGS=16,ORDER=17,ALL=31,PACKED=-1;
     private static final ThreadLocal<int[]> SPARE=new ThreadLocal<>();
+    private static final int[] EMPTY=new int[0];
 
     public interface Deferred {
         void body(ModelPart root);
+        PoseStack.Pose part(ModelPart part,PoseStack.Pose pose);
+        VertexConsumer stream();
         boolean defer(ModelPart.Cube cube,Preload.Shape shape,PoseStack.Pose pose,int light,int overlay,int color);
     }
 
     private final class Pass implements VertexConsumer,Deferred {
         private final VertexConsumer out;
-        private int[] data;
+        private int[] data=EMPTY;
         private int count;
         private AlignedCubes pending;
         private ModelPart root;
@@ -88,31 +103,47 @@ public final class AlignedBuffer implements MultiBufferSource {
             if(count==0 && data!=null && pending==null)this.root=root;
         }
 
+        @Override public PoseStack.Pose part(ModelPart part,PoseStack.Pose pose){
+            if(pending==null){
+                if(root==null || data!=EMPTY || session.repeatedBody() || part.isEmpty())return pose;
+                var batch=session.cubes();
+                if(!batch.begin())return pose;
+                pending=batch;
+                pending.root=root;
+                pending.fast=pending.direct(session,part,pose,yaw,partial,ox,oy,oz);
+            }
+            return pending.fast?pending.part(part,pose):pose;
+        }
+
+        @Override public VertexConsumer stream(){
+            return pending!=null && pending.fast?out:this;
+        }
+
         @Override public boolean defer(ModelPart.Cube cube,Preload.Shape shape,PoseStack.Pose pose,int light,int overlay,int color){
-            if(data==null || count!=0)return false;
+            if(data==null || count!=0 || session.repeatedBody())return false;
             if(pending==null){
                 var batch=session.cubes();
                 if(!batch.begin())return false;
                 pending=batch;
                 pending.root=root;
-                if(root!=null && pending.direct(session,cube,pose,yaw,partial,ox,oy,oz))pending.fast=true;
             }
-            if(pending.fast)return pending.compile(cube,pose,out,light,overlay,color);
-            if(pending.add(cube,shape,pose,light,overlay,color))return true;
+            if(!pending.fast && pending.add(cube,shape,pose,light,overlay,color))return true;
             flush(false);
             return false;
         }
 
         Pass(VertexConsumer out){
             this.out=out;
-            data=SPARE.get();
-            if(data==null)data=new int[CAP*STRIDE];
-            else SPARE.remove();
         }
 
         private int begin(float x,float y,float z){
             if(pending!=null)flush(false);
             if(data==null)return -1;
+            if(data==EMPTY){
+                data=SPARE.get();
+                if(data==null)data=new int[CAP*STRIDE];
+                else SPARE.remove();
+            }
             if(count==CAP){flush(false);return -1;}
             int i=count++*STRIDE;
             put(i,x);put(i+1,y);put(i+2,z);
@@ -200,7 +231,37 @@ public final class AlignedBuffer implements MultiBufferSource {
                     indices[q+5]=j+3;
                 }
             }
-            VisualAlignment.Frame frame=session.frame(new Surface(xyz,indices),yaw,partial);
+            VisualAlignment.Frame frame;
+            if(firstBody!=null){
+                // Replay the same correction only on an identical ordered
+                // draw. Additional equipment and effects are never enrolled.
+                if(copied || !java.util.Arrays.equals(xyz,firstBody))return null;
+                copied=true;
+                frame=firstFrame;
+            }else{
+                int[] mapping=null;
+                if(session.repeatedBody() && !session.accepts(indices.length)){
+                    // Match Assembler's ordered triangle stream. Never drop a
+                    // nonzero face to make a foreign model fit the profile.
+                    mapping=new int[indices.length];
+                    int size=0;
+                    for(int i=0;i<indices.length;i+=3){
+                        boolean empty=perfecthitbox.Assembler.collapsed(xyz,indices[i],indices[i+1],indices[i+2]);
+                        for(int k=i;k<i+3;k++){
+                            mapping[k]=empty?-1:size;
+                            if(!empty)indices[size++]=indices[k];
+                        }
+                    }
+                    if(!session.accepts(size))return null;
+                    indices=java.util.Arrays.copyOf(indices,size);
+                }
+                frame=session.frame(new Surface(xyz,indices),yaw,partial);
+                if(frame!=null && mapping!=null)frame=frame.expand(mapping);
+                if(frame!=null && session.repeatedBody()){
+                    firstBody=xyz;
+                    firstFrame=frame;
+                }
+            }
             if(frame==null)return null;
             float[] result=null;
             for(int j=0;j<count;j++){
@@ -262,7 +323,7 @@ public final class AlignedBuffer implements MultiBufferSource {
                     }
                 }
             }finally{
-                if(SPARE.get()==null)SPARE.set(data);
+                if(data!=EMPTY && SPARE.get()==null)SPARE.set(data);
                 data=null;
             }
         }

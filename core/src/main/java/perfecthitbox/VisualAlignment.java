@@ -59,6 +59,18 @@ public final class VisualAlignment {
         public Transform transform(int corner){
             return corner<0 || corner>=slots.length?null:transforms[slots[corner]];
         }
+        /** Restore the original renderer slots after registration on noncollapsed
+         * triangles. Collapsed triangles keep their original coordinates. */
+        public Frame expand(int[] compact){
+            byte[] full=new byte[compact.length];
+            int next=0;
+            for(int i=0;i<full.length;i++){
+                if(compact[i]==-1)continue;
+                if(compact[i]!=next || next>=slots.length)return null;
+                full[i]=slots[next++];
+            }
+            return next==slots.length?new Frame(full,transforms):null;
+        }
         /** Apply to the same pose used for frame(). Preserve source buffers. */
         public Surface apply(Surface current){
             if(!valid(current) || current.indices().length!=slots.length)return current;
@@ -82,14 +94,14 @@ public final class VisualAlignment {
     /** When supplied, repeat is an independent instance at the same pose.
      * Only parts also observed to vary between instances may be corrected. */
     public static VisualAlignment create(Surface source,Surface reference,Surface repeat){
-        return create(source,reference,repeat,null);
+        return create(source,reference,repeat,null,false);
     }
 
-    static VisualAlignment masked(Surface source,Surface reference,java.util.BitSet unstable){
-        return create(source,reference,null,unstable);
+    static VisualAlignment masked(Surface source,Surface reference,java.util.BitSet unstable,boolean fixed){
+        return create(source,reference,null,unstable,fixed);
     }
 
-    private static VisualAlignment create(Surface source,Surface reference,Surface repeat,java.util.BitSet unstable){
+    private static VisualAlignment create(Surface source,Surface reference,Surface repeat,java.util.BitSet unstable,boolean fixed){
         if(!valid(source) || !valid(reference))return null;
         int n=source.indices().length;
         if(reference.indices().length!=n || repeat!=null &&
@@ -103,6 +115,10 @@ public final class VisualAlignment {
         byte[] slots=new byte[n];
         List<Part> moving=new ArrayList<>();
         Part anchor=null;
+        // A static pose may contain a tessellated appendage larger than
+        // half the vertex count. Restrict its travel more tightly instead.
+        int maxMoving=fixed?n*3/5:n/2;
+        if(fixed)limit=Math.min(limit,radius*.5);
         int changed=0,stable=0;
         for(int[] group:components(source)){
             double delta=displacement(source,reference,group);
@@ -121,7 +137,7 @@ public final class VisualAlignment {
             }
             if(repeat!=null && !uncertain || unstable!=null && !variable)continue;
             changed+=group.length;
-            if(changed>n/2 || moving.size()>=MAX_PARTS)return null;
+            if(changed>maxMoving || moving.size()>=MAX_PARTS)return null;
             Part part=Part.capture(source,group,tolerance);
             if(part==null)return null;
             // Interpolating two different angular samples can introduce
@@ -133,7 +149,7 @@ public final class VisualAlignment {
             moving.add(new Part(group,part.initial,part.basis,part.first,part.second,correction));
             for(int corner:group)slots[corner]=(byte)moving.size();
         }
-        if(anchor==null || moving.isEmpty() || stable<n/2)return null;
+        if(anchor==null || moving.isEmpty() || stable<n-maxMoving)return null;
         return new VisualAlignment(slots,anchor,moving,tolerance,limit);
     }
 

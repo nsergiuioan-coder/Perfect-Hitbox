@@ -22,8 +22,8 @@ visual.add_argument("--visual-sync",action="store_true",help="Enable visual sync
 visual.add_argument("--visual-client-only",action="store_true",help="Enable visual synchronization only in the client JVM")
 visual.add_argument("--visual-server-only",action="store_true",help="Enable visual synchronization only in the server JVM")
 cli.add_argument("--visual-noise",action="store_true",help="Repeat each original draw to measure renderer drift in a visual mode")
-cli.add_argument("--import-list",type=Path,help="Files to omit and rebuild via temporary localhost DevPlayer operator (v13)")
-cli.add_argument("--generation",choices=("6","7","8","9","10","11","12","13"),help="Cache generation for raw profiles, e.g. --generation 13")
+cli.add_argument("--import-list",type=Path,help="Files to omit and rebuild via temporary localhost DevPlayer operator (v14)")
+cli.add_argument("--generation",choices=("6","7","8","9","10","11","12","13","14"),help="Cache generation for raw profiles, e.g. --generation 14")
 cli.add_argument("--seed",type=int,default=424242)
 cli.add_argument("--settle",type=int,default=0,choices=range(7),help="Allow initial entity ticks before freezing")
 cli.add_argument("--check",action="store_true")
@@ -49,7 +49,7 @@ else:
         "goblins_tyranny:bard","mowziesmobs:naga","upgrade_aquatic:flare","upgrade_aquatic:thrasher"]
 
 if not 1<=len(ids)<=500:cli.error("Need 1 to 500 IDs")
-generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9","poses-v10","poses-v11","poses-v12","poses-v13") else "poses-v13"
+generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9","poses-v10","poses-v11","poses-v12","poses-v13","poses-v14") else "poses-v14"
 if a.generation:generation="poses-v"+a.generation
 inputs={generation:a.cache.resolve(strict=True)}
 counts={k:len(list(v.glob("*.ph"))) for k,v in inputs.items()}
@@ -215,7 +215,7 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
         if missing:
             (out/"imported").mkdir(exist_ok=True)
             for name in missing:
-                file=game/"config/perfecthitbox/poses-v13"/name
+                file=game/"config/perfecthitbox/poses-v14"/name
                 if file.exists():shutil.copy(file,out/"imported")
         for path in p.glob("mesh*.bin"):shutil.copy(path,out/"samples")
         print("Logs and diagnostics",out,flush=True)

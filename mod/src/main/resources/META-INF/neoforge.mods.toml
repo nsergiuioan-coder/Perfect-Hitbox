@@ -4,7 +4,7 @@ license="All rights reserved"
 
 [[mods]]
 modId="perfecthitbox"
-version="0.6.0-alpha.23"
+version="0.6.0-alpha.24"
 displayName="Perfect Hitbox"
 description="""Mob melee selection and server-side collision validation."""
 

@@ -15,6 +15,7 @@ public final class PoseProfile {
     private final int scaleField;
     private static final int VISUAL_HEADER=0x50485631;
     private final java.util.BitSet unstable;
+    private final boolean doubled;
     private static final int SCALE_HEADER=0x50485331;
     private static final int INITIAL_HEADER=0x50485231; // PHR1
     private static final int ID_HEADER=0x50484931, ID_BYTES=13;
@@ -45,6 +46,7 @@ public final class PoseProfile {
         this.extent=body==null?curves.extent:8;
         indices=new int[(body==null?curves.slots[0].length:body.size())/3];
         for(int i=0;i<indices.length;i++)indices[i]=i;
+        doubled=unstable!=null && identicalHalves();
     }
 
     public static byte[] encode(Surface[] samples,double width,double height) throws IOException {
@@ -88,11 +90,33 @@ public final class PoseProfile {
     }
     public boolean visualCandidate(){return unstable!=null;}
 
+    // The full server geometry is unchanged. Split only if corresponding
+    // coordinates refer to identical trajectories at every angle and the
+    // instability mask repeats exactly. A single coincident draw is insufficient.
+    private boolean identicalHalves(){
+        int n=indices.length/2;
+        if(n<6 || n%3!=0 || 2*n!=indices.length)return false;
+        for(int i=0;i<n;i++)if(unstable.get(i)!=unstable.get(i+n))return false;
+        for(short[] row:curves.slots)
+            if(!java.util.Arrays.equals(row,0,3*n,row,3*n,6*n))return false;
+        return true;
+    }
+
+    /** Number of identical visual passes represented by the given buffer.
+     * Zero indicates incompatible topology. */
+    public int visualCopies(int corners){
+        if(unstable==null)return 0;
+        if(corners==indices.length)return 1;
+        return doubled && corners==indices.length/2?2:0;
+    }
+
     // Independently spawned instances at the same age and angles. A bit
     // describes an ordered triangle corner, never a texture or a bone ID.
     public static byte[] markUnstable(byte[] data,short[][] probes)throws IOException{
         var profile=read(data);
-        if(profile.unstable!=null || profile.transitionCurves()==null || probes.length<2)return data;
+        if(profile.unstable!=null || profile.body!=null || !profile.rotates || profile.view ||
+                profile.initialAngles || profile.scaleField>=0 || profile.idMotion!=null ||
+                profile.localYaw!=null || profile.moving() && !profile.followsAge() || probes.length<2)return data;
         int n=profile.indices.length;
         var bits=new java.util.BitSet(n);
         short[] first=probes[0];
@@ -101,7 +125,7 @@ public final class PoseProfile {
             for(int i=0;i<probe.length;i++)if(Math.abs(probe[i]-first[i])>12)bits.set(i/3);
         }
         byte[] mask=bits.toByteArray();
-        if(mask.length==0 || bits.cardinality()>n/2 || data.length+6+mask.length>MAX_BYTES)return data;
+        if(mask.length==0 || bits.cardinality()>(profile.moving()?n/2:n*3/5) || data.length+6+mask.length>MAX_BYTES)return data;
         return java.nio.ByteBuffer.allocate(data.length+6+mask.length).putInt(VISUAL_HEADER)
                 .putShort((short)mask.length).put(mask).put(data).array();
     }
@@ -152,8 +176,8 @@ public final class PoseProfile {
             if(initial && (!rotates || view || curves.step!=0))throw new IOException("Invalid initial angle base");
             if(yawLength!=0 && (!rotates || view || curves.step==0))throw new IOException("Invalid articulated rotation");
             LocalYaw yaw=yawLength==0?null:LocalYaw.read(data,yawLength,n);
-            if(unstable!=null && (!rotates || view || curves.step==0 || !curves.ageDriven ||
-                    unstable.length()>n*3 || unstable.cardinality()>n*3/2))throw new IOException("Invalid visual base");
+            if(unstable!=null && (!rotates || view || curves.step!=0 && !curves.ageDriven ||
+                    unstable.length()>n*3 || unstable.cardinality()>(curves.step==0?n*9/5:n*3/2)))throw new IOException("Invalid visual base");
             return new PoseProfile(curves,rotates,view,field,null,motion,initial,yaw,unstable);
         }
     }
@@ -223,19 +247,27 @@ public final class PoseProfile {
 
     /** Fit only during registration. Never mutate the local renderer model. */
     public VisualAlignment align(Surface local,double width,double height,double head,double pitch,int elapsed) {
-        return VisualAlignment.masked(local,reference(width,height,head,pitch,elapsed),unstable);
+        if(unstable==null || local==null || local.indices()==null)return null;
+        int corners=local.indices().length;
+        var target=reference(width,height,head,pitch,elapsed,corners);
+        if(target==null)return null;
+        return VisualAlignment.masked(local,target,corners==indices.length?unstable:unstable.get(0,corners),!moving());
     }
     /** Equal phase, dimensions and angles imply the same immutable target. */
     public int referencePhase(int elapsed){
         return transitionCurves()==null?-1:curves.phase(elapsed,1);
     }
+    public boolean repeatedBody(){return doubled && !moving();}
     public Surface reference(double width,double height,double head,double pitch,int elapsed){
-        if(transitionCurves()==null || !(width>0 && height>0 && Double.isFinite(width+height+head+pitch)) || elapsed<0)return null;
+        return reference(width,height,head,pitch,elapsed,indices.length);
+    }
+    public Surface reference(double width,double height,double head,double pitch,int elapsed,int corners){
+        if((visualCopies(corners)==0 && !(corners==indices.length && transitionCurves()!=null)) || !(width>0 && height>0 && Double.isFinite(width+height+head+pitch)) || elapsed<0)return null;
         var mesh=sample(head,pitch,0,1,0,elapsed,1,0);
         if(mesh==null)return null;
-        var xyz=mesh.xyz().clone();
+        var xyz=java.util.Arrays.copyOf(mesh.xyz(),3*corners);
         for(int i=0;i<xyz.length;i++)xyz[i]*=i%3==1?height:width;
-        return new Surface(xyz,indices.clone());
+        return new Surface(xyz,java.util.Arrays.copyOf(indices,corners));
     }
     private Surface sample(double head,double pitch,double yaw,double c,double s,int elapsed,int firstUpdate,int entityId){
         double t=idMotion==null?curves.phase(elapsed,firstUpdate):idMotion.phase(entityId,elapsed);

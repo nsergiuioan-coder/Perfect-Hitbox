@@ -345,6 +345,11 @@ public final class Melee {
     private static Selection nearest(ServerPlayer player,Timing timing,Entity requested) {
         double delay=timing.delay();
         double remoteDelay=timing.stamp()==null?delay:NO_MATCH;
+        // A server-issued marker already echoed this tick supersedes the
+        // smoothed RTT for animation only. Movement keeps its original delay.
+        int[] frames=timing.frames();
+        if(remoteDelay!=NO_MATCH && frames!=null && frames.length>0 &&
+                frames[frames.length-1]==player.getServer().getTickCount())remoteDelay=0;
         double reach=player.entityInteractionRange();
         if(!Double.isFinite(reach) || reach<=0 || !player.isAlive() || player.isSpectator()
                 || player.isRemoved() || player.isUsingItem())return null;

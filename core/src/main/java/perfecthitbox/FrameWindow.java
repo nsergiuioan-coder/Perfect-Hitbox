@@ -9,7 +9,8 @@ public final class FrameWindow {
     private final int[] sequence=new int[64];
     private int sequenceSize,cursor;
     private int latest,issued,count,lastConfirmed,lastReceipt,atReceipt;
-    private boolean repeated;
+    private boolean repeated,quota;
+    private int quotaTick;
 
     /** Supply two fresh random tokens for each consecutive server tick. */
     public void issue(int tick,long firstToken,long repeatToken){
@@ -34,7 +35,14 @@ public final class FrameWindow {
     /** A repeat advances the observer by one step while retaining the same
      * marker. A subsequent first echo permanently closes the previous marker. */
     public boolean acknowledge(int now,long token){
-        if(atReceipt>0 && (now-lastReceipt<0 || (now==lastReceipt && atReceipt>=2)))return false;
+        if(atReceipt>0 && now-lastReceipt<0)return false;
+        if(now==lastReceipt && atReceipt>=2){
+            // Short history still describes real positions. The number of
+            // observer steps since spawn is no longer known.
+            quota=true;
+            quotaTick=now;
+            return false;
+        }
         for(int n=0;n<issued;n++){
             int tick=latest-n, age=now-tick;
             if(age>MAX_AGE)break;
@@ -81,7 +89,7 @@ public final class FrameWindow {
     /** One completed client tick per confirmed update, including legitimate
      * repeats. Only refine the server estimate by a single animation step. */
     public int observedPhase(int since,int estimated){
-        if(estimated<0 || estimated>=49 || sequenceSize<3)return estimated;
+        if(estimated<0 || estimated>=49 || sequenceSize<3 || quota && quotaTick-since>=0)return estimated;
         int n=0;
         while(n<sequenceSize && sequence[(cursor-1-n)&63]-since>=0)n++;
         // Pairing and the first end-of-tick marker need not be flushed
@@ -93,7 +101,7 @@ public final class FrameWindow {
     /** Same ordered receipts as the short movement history, back to spawn.
      * Never guess the accumulated limb phase after a history discontinuity. */
     public int[] walkFrames(int since,int elapsed){
-        if(elapsed<0 || elapsed>=MotionCurves.TICKS)return null;
+        if(elapsed<0 || elapsed>=MotionCurves.TICKS || quota && quotaTick-since>=0)return null;
         int n=0;
         while(n<sequenceSize && sequence[(cursor-1-n)&63]-since>=0)n++;
         if(n<3 || Math.abs(n-1-elapsed)>1 || sequence[(cursor-n)&63]-since>1)return null;

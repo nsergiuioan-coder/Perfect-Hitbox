@@ -47,11 +47,11 @@ public final class PoseSync {
         int next;
     }
     public record Request(ResourceLocation id,int ticket) implements CustomPacketPayload {
-        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v8"));
+        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v9"));
         public Type<Request> type(){return TYPE;}
     }
     public record Response(int header,byte[] data) implements CustomPacketPayload {
-        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v8"));
+        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v9"));
         public Type<Response> type(){return TYPE;}
         public static List<Response> parts(Request request,byte[] bytes){
             if(bytes.length==0 || bytes.length>PoseBundle.MAX_BYTES)throw new IllegalArgumentException("Invalid pose size");
@@ -99,7 +99,8 @@ public final class PoseSync {
     @SubscribeEvent public static void stop(ServerStoppedEvent event){clear();}
     @SubscribeEvent public static void start(ServerStartedEvent event){
         clear();
-        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v13");
+        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v14");
+        Path activeBundle=directory.resolveSibling("poses-v13");
         Path lastBundle=directory.resolveSibling("poses-v12");
         Path priorBundle=directory.resolveSibling("poses-v11");
         Path previousGeneration=directory.resolveSibling("poses-v10");
@@ -119,7 +120,8 @@ public final class PoseSync {
         // Keep a valid older pose available until the first authorized
         // refresh. Give the current generation priority in the memory budget.
         for(var id:types){
-            if(!poses.containsKey(id) && (restore(id,lastBundle.resolve(file(id).getFileName())) ||
+            if(!poses.containsKey(id) && (restore(id,activeBundle.resolve(file(id).getFileName())) ||
+                    restore(id,lastBundle.resolve(file(id).getFileName())) ||
                     restore(id,priorBundle.resolve(file(id).getFileName())) ||
                     restore(id,previousGeneration.resolve(file(id).getFileName())) ||
                     restore(id,last.resolve(file(id).getFileName())) ||

@@ -1,7 +1,6 @@
 package perfecthitbox.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import net.minecraft.client.model.geom.ModelPart;
@@ -12,6 +11,7 @@ import perfecthitbox.Surface;
 import perfecthitbox.VisualAlignment;
 import perfecthitbox.VisualPulse;
 import perfecthitbox.client.mixin.PartAccess;
+import perfecthitbox.client.mixin.NormalAccess;
 
 /** Replay only previously validated rigid translations for the same target.
  * The first actual cube gives us the parent matrix. Its moving children must
@@ -100,6 +100,7 @@ final class DirectPulse {
 
     private final Node[] nodes=new Node[MAX_NODES];
     private final ModelPart.Cube[] ordered;
+    private final Node[] owners;
     private final ModelPart[] candidates;
     private final Leaf[] leaves,byCube;
     private final Matrix4f anchor;
@@ -114,6 +115,7 @@ final class DirectPulse {
     private DirectPulse(int count,Matrix4f m,VisualPulse.Bounds b){
         anchor=new Matrix4f(m);
         ordered=new ModelPart.Cube[count];
+        owners=new Node[count];
         candidates=new ModelPart[count];
         leaves=new Leaf[b.parts()];
         byCube=new Leaf[count];
@@ -169,6 +171,7 @@ final class DirectPulse {
             if(index==0)parent=part;
             if(parent==owner && n.cubes.length==1 && n.children.length==0)
                 candidates[index]=part;
+            owners[index]=n;
             ordered[index++]=cube;
         }
         for(var child:n.children)if(!collect(child,part,seen,depth+1))return false;
@@ -179,8 +182,8 @@ final class DirectPulse {
         return Math.abs(x)<=128 && Math.abs(y)<=128 && Math.abs(z)<=128;
     }
 
-    boolean ready(ModelPart root,ModelPart.Cube cube,Matrix4f m,Surface target,double yaw,float ox,float oy,float oz){
-        if(target==null || root!=nodes[0].part || cube!=ordered[0] ||
+    boolean ready(ModelPart root,ModelPart part,Matrix4f m,Surface target,double yaw,float ox,float oy,float oz){
+        if(target==null || root!=nodes[0].part || part!=parent ||
             !near(ox,oy,oz) || !(Math.abs(m.m30()-ox)+Math.abs(m.m31()-oy)+Math.abs(m.m32()-oz)<=32) ||
             !m.isAffine())return false;
         for(int i=0;i<nodeCount;i++)if(!nodes[i].stable())return false;
@@ -225,25 +228,26 @@ final class DirectPulse {
         return true;
     }
 
+    private PoseStack.Pose scratch;
     boolean complete(){return index==ordered.length;}
-    void draw(ModelPart.Cube cube,PoseStack.Pose pose,VertexConsumer sink,int light,int overlay,int color){
-        if(index>=ordered.length || ordered[index]!=cube){
+    PoseStack.Pose part(ModelPart part,PoseStack.Pose pose){
+        if(part.isEmpty())return pose;
+        if(index>=ordered.length || owners[index].part!=part){
             index=ordered.length+1;
-            cube.compile(pose,sink,light,overlay,color);
-            return;
+            return pose;
         }
-        var leaf=byCube[index++];
-        if(leaf==null){
-            cube.compile(pose,sink,light,overlay,color);
-            return;
+        var leaf=byCube[index];
+        index+=owners[index].cubes.length;
+        if(leaf==null)return pose;
+        // The private copy lives only for one leaf compile. No shared model,
+        // stack or original buffer is modified, even if a renderer throws.
+        if(scratch==null || ((NormalAccess)(Object)scratch).perfecthitbox$trusted()!=
+                ((NormalAccess)(Object)pose).perfecthitbox$trusted())scratch=pose.copy();
+        else{
+            scratch.pose().set(pose.pose());
+            scratch.normal().set(pose.normal());
         }
-        var m=pose.pose();
-        float x=m.m30(),y=m.m31(),z=m.m32();
-        try{
-            m.setTranslation(leaf.tx,leaf.ty,leaf.tz);
-            cube.compile(pose,sink,light,overlay,color);
-        }finally{
-            m.setTranslation(x,y,z);
-        }
+        scratch.pose().setTranslation(leaf.tx,leaf.ty,leaf.tz);
+        return scratch;
     }
 }

@@ -62,6 +62,22 @@ class FrameWindowTest {
         assertFalse(window.acknowledge(2,2));
     }
 
+    @Test void droppedEchoInvalidatesOnlyTheSpanningAnimationSequence(){
+        for(int tick=1;tick<=6;tick++){
+            issue(tick);
+            assertTrue(window.acknowledge(tick,2L*tick));
+            if(tick==3){
+                assertTrue(window.acknowledge(3,7));
+                assertFalse(window.acknowledge(3,7));
+            }
+        }
+        assertNotNull(window.history(6,0));
+        assertNull(window.walkFrames(1,5));
+        assertEquals(5,window.observedPhase(1,5));
+        assertArrayEquals(new int[]{4,5,6},window.walkFrames(4,2));
+        assertEquals(2,window.observedPhase(4,1));
+    }
+
     @Test void floodLimitCountsOnlyValidRepliesAndIsPerReceiptTick(){
         for(int tick=1;tick<=4;tick++)issue(tick);
         for(int i=0;i<100;i++)assertFalse(window.acknowledge(4,-1));

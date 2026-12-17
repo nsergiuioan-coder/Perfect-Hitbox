@@ -38,6 +38,8 @@ public final class VisualSession {
         if(cubes==null)cubes=new AlignedCubes();
         return cubes;
     }
+    boolean repeatedBody(){return profile.repeatedBody();}
+    boolean accepts(int corners){return profile.visualCopies(corners)>0;}
     boolean translationOnly(){return pulse.active();}
     VisualPulse.Bounds bounds(){return pulse.bounds();}
     Surface quickTarget(double yaw,float partial){
@@ -71,7 +73,7 @@ public final class VisualSession {
     boolean[] requiredCorners(){
         // Pulse detection needs the whole unmodified body until it either
         // enrolls its own parts or permanently leaves alignment to the fit.
-        if(!pulse.done())return null;
+        if(profile.moving() && !pulse.done())return null;
         return pulse.active()?pulse.requiredCorners():alignment.requiredCorners();
     }
 
@@ -120,7 +122,7 @@ public final class VisualSession {
         if(profile==null || mob.isRemoved() || !mob.isAddedToLevel() || mob.isPassenger() || mob.isBaby()
                 || mob.level()!=Minecraft.getInstance().level || mob.level().getEntity(mob.getId())!=mob)return null;
         var session=sessions.computeIfAbsent(mob,key->new VisualSession(key,profile));
-        return (session.tried && session.alignment==null && !session.pulse.active() && !session.pulse.needsSample(Math.max(0,mob.tickCount-1))) || session.width!=mob.getBbWidth()
+        return (session.tried && session.alignment==null && (!profile.moving() || !session.pulse.active() && !session.pulse.needsSample(Math.max(0,mob.tickCount-1)))) || session.width!=mob.getBbWidth()
                 || session.height!=mob.getBbHeight()?null:session;
     }
     VisualAlignment.Frame frame(Surface local,double yaw,float partial){
@@ -133,7 +135,7 @@ public final class VisualSession {
             tried=true;
             alignment=profile.align(local,width,height,head,pitch,elapsed);
         }
-        if(pulse.needsSample(elapsed) || pulse.active()){
+        if(profile.moving() && (pulse.needsSample(elapsed) || pulse.active())){
             if(!pulse.active())pulse.observe(local,reference(mob,head,pitch,elapsed),elapsed);
             if(pulse.active())return pulse.frame(local,reference(mob,head,pitch,elapsed));
             if(pulse.done())target=null;
