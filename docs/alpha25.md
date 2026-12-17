@@ -12,7 +12,7 @@ Con la sincronizzazione visiva abilitata su entrambe le installazioni, ognuno de
 | Vanilla | 81 | 81 | 81 | 16 su 58.806 |
 | Totale | 320 | 311 | 311 | 75 su 225.786 |
 
-La media Ã¨ 99,967%, con 33 falsi positivi e 42 falsi negativi. Nel confronto con l'animazione originale degli stessi esemplari passano 307 tipi. La correzione visiva porta Naga da 57 a 4 errori, Wadjet da 15 a 0, Thrasher da 18 a 2 e Great Thrasher da 10 a 2. Questa misura della geometria originale usa il medesimo server, compresa la nuova interpolazione del movimento.
+La media è 99,967%, con 33 falsi positivi e 42 falsi negativi. Nel confronto con l'animazione originale degli stessi esemplari passano 307 tipi. La correzione visiva porta Naga da 57 a 4 errori, Wadjet da 15 a 0, Thrasher da 18 a 2 e Great Thrasher da 10 a 2. Questa misura della geometria originale usa il medesimo server, compresa la nuova interpolazione del movimento.
 
 - Le sei varianti Umvuthana non selezionabili sono escluse. Gli identificativi completi sono in `all25/evaluated.json`.
 - Elokosa Howler, Deepling Angler e Drowned Host avevano altri mob sulla traiettoria. Nella prova separata vicino all'origine il laboratorio ha temporaneamente nascosto gli altri mob sul server durante il calcolo della griglia. I tre modelli hanno registrato rispettivamente 4, 0 e 6 errori in isolamento. I risultati isolati non entrano nella tabella e non dimostrano che sia possibile colpire attraverso altri mob.
@@ -21,11 +21,11 @@ La media Ã¨ 99,967%, con 33 falsi positivi e 42 falsi negativi. Nel confronto 
 
 ## Funzionamento
 
-La sincronizzazione visiva Ã¨ sperimentale e disattivata per impostazione predefinita. Con questa versione installata su entrambe le parti, aggiungere `-Dperfecthitbox.visualSync=true` agli argomenti JVM del client e del server dedicato per abilitarla. Il canale visual4 trasmette riferimenti solo dal server. La connessione in memoria Ã¨ esclusa. La cache resta v14, il protocollo di importazione v9. La mod riconosce le parti mobili dalla sequenza delle pose, senza elenchi di mob. Il server interpola il movimento delle articolazioni con escursione asimmetrica usando le dimensioni fisiche del modello. Il client puÃ² avvicinare gli elementi oscillanti alla posa di riferimento. Le superfici piatte possono variare di lunghezza. Lo spostamento dei vertici ha raggiunto circa due blocchi nella prova mirata e puÃ² essere visibile. Per i profili con una singola variante booleana compatibile, il client sospende la correzione della forma base se la variante Ã¨ attiva.
+La sincronizzazione visiva è sperimentale e disattivata per impostazione predefinita. Con questa versione installata su entrambe le parti, aggiungere `-Dperfecthitbox.visualSync=true` agli argomenti JVM del client e del server dedicato per abilitarla. Il canale visual4 trasmette riferimenti solo dal server. La connessione in memoria è esclusa. La cache resta v14, il protocollo di importazione v9. La mod riconosce le parti mobili dalla sequenza delle pose, senza elenchi di mob. Il server interpola il movimento delle articolazioni con escursione asimmetrica usando le dimensioni fisiche del modello. Il client può avvicinare gli elementi oscillanti alla posa di riferimento. Le superfici piatte possono variare di lunghezza. Lo spostamento dei vertici ha raggiunto circa due blocchi nella prova mirata e può essere visibile. Per i profili con una singola variante booleana compatibile, il client sospende la correzione della forma base se la variante è attiva.
 
 ## Combattimento
 
-Quando il server ricostruisce una posizione a partire da ricevute valide ma questa supera il limite consentito, ora respinge l'attacco a quel bersaglio. Se manca una cronologia utilizzabile, rimane possibile una valutazione sulla posizione attuale. Le prove hanno usato Guardian in movimento laterale a 1,65 volte lo spostamento standard, una transizione appresa dall'amministratore e portate di 3, 12, 16 e 20 blocchi. Le celle indicano attacchi accettati sul totale inviato. Per il vuoto il valore desiderato Ã¨ zero.
+Quando il server ricostruisce una posizione a partire da ricevute valide ma questa supera il limite consentito, ora respinge l'attacco a quel bersaglio. Se manca una cronologia utilizzabile, rimane possibile una valutazione sulla posizione attuale. Le prove hanno usato Guardian in movimento laterale a 1,65 volte lo spostamento standard, una transizione appresa dall'amministratore e portate di 3, 12, 16 e 20 blocchi. Le celle indicano attacchi accettati sul totale inviato. Per il vuoto il valore desiderato è zero.
 
 | Serie | Ritardo aggiunto | Movimento | Fermo | Vuoto |
 | --- | ---: | ---: | ---: | ---: |
@@ -34,9 +34,9 @@ Quando il server ricostruisce una posizione a partire da ricevute valide ma ques
 | Senza altre prove | 0 ms | 36/37 | 16/16 | 0/28 |
 | Senza altre prove | 150 ms | 33/36 | 16/16 | 0/28 |
 
-A 150 ms le due serie sommate danno 96 colpi validi accettati su 103 e 4 tentativi nel vuoto accettati su 56. La seconda serie da sola non esclude falsi positivi. Il diverso carico Ã¨ una possibile causa della variabilitÃ , ma queste due misure non stabiliscono un nesso causale.
+A 150 ms le due serie sommate danno 96 colpi validi accettati su 103 e 4 tentativi nel vuoto accettati su 56. La seconda serie da sola non esclude falsi positivi. Il diverso carico è una possibile causa della variabilità, ma queste due misure non stabiliscono un nesso causale.
 
-I 177 test del core e i 9 scenari di controllo degli attacchi remoti sono passati. Il primo avvio del controllo di sicurezza Ã¨ stato invalidato da una conversione di tipo obsoleta nella diagnostica. Dopo aver aggiornato il laboratorio, il controllo completo Ã¨ stato eseguito sul medesimo JAR. Le prove sui colpi mostrano che la validazione remota richiede ancora lavoro.
+I 177 test del core e i 9 scenari di controllo degli attacchi remoti sono passati. Il primo avvio del controllo di sicurezza è stato invalidato da una conversione di tipo obsoleta nella diagnostica. Dopo aver aggiornato il laboratorio, il controllo completo è stato eseguito sul medesimo JAR. Le prove sui colpi mostrano che la validazione remota richiede ancora lavoro.
 
 ## Prestazioni
 

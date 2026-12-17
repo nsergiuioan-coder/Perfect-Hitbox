@@ -1,0 +1,146 @@
+[
+  {
+    "name": "minecraft:cow",
+    "aim": "body",
+    "x": 0.0,
+    "y": 0.79182,
+    "grid": 82,
+    "capture": "client267.json",
+    "sha256": "2d8952775f6999d733a82ac8559054bc907fdfee080e411de901ee404717977b"
+  },
+  {
+    "name": "minecraft:cow",
+    "aim": "gap",
+    "x": 0.0,
+    "y": 0.36782,
+    "grid": 38,
+    "capture": "client267.json",
+    "sha256": "2d8952775f6999d733a82ac8559054bc907fdfee080e411de901ee404717977b"
+  },
+  {
+    "name": "minecraft:skeleton",
+    "aim": "body",
+    "x": 0.0,
+    "y": 0.57982,
+    "grid": 60,
+    "capture": "client272.json",
+    "sha256": "0c93e82fa38dcfa830b84560af3280a614042ce3d3ba4f1ec5329e894d996ed0"
+  },
+  {
+    "name": "minecraft:skeleton",
+    "aim": "gap",
+    "x": 0.0,
+    "y": 0.36782,
+    "grid": 38,
+    "capture": "client272.json",
+    "sha256": "0c93e82fa38dcfa830b84560af3280a614042ce3d3ba4f1ec5329e894d996ed0"
+  },
+  {
+    "name": "minecraft:pig",
+    "aim": "body",
+    "x": 0.0,
+    "y": 0.79182,
+    "grid": 82,
+    "capture": "client277.json",
+    "sha256": "30d6b4d41907a06379009e357c74549fcecf579dc65a41d9d7cc5235b55f37e7"
+  },
+  {
+    "name": "minecraft:pig",
+    "aim": "gap",
+    "x": 0.0,
+    "y": 0.26181999999999994,
+    "grid": 27,
+    "capture": "client277.json",
+    "sha256": "30d6b4d41907a06379009e357c74549fcecf579dc65a41d9d7cc5235b55f37e7"
+  },
+  {
+    "name": "minecraft:wolf",
+    "aim": "body",
+    "x": 0.0,
+    "y": 0.79182,
+    "grid": 82,
+    "capture": "client290.json",
+    "sha256": "f93a0b7bbf035c962c68eaf62c5e9677544bb2ac562b602f43d5602d6df06788"
+  },
+  {
+    "name": "minecraft:wolf",
+    "aim": "gap",
+    "x": -0.40800000000000003,
+    "y": 0.36782,
+    "grid": 35,
+    "capture": "client290.json",
+    "sha256": "f93a0b7bbf035c962c68eaf62c5e9677544bb2ac562b602f43d5602d6df06788"
+  },
+  {
+    "name": "enderzoology:dire_wolf",
+    "aim": "body",
+    "x": 0.0,
+    "y": 0.79182,
+    "grid": 82,
+    "capture": "client21.json",
+    "sha256": "6d28b1d97af9c2ec5f3f4b85aaa335aa1970092b9694973786508f2fea8b95ce"
+  },
+  {
+    "name": "enderzoology:dire_wolf",
+    "aim": "gap",
+    "x": -0.40800000000000003,
+    "y": 0.36782,
+    "grid": 35,
+    "capture": "client21.json",
+    "sha256": "6d28b1d97af9c2ec5f3f4b85aaa335aa1970092b9694973786508f2fea8b95ce"
+  },
+  {
+    "name": "enderzoology:wither_cat",
+    "aim": "body",
+    "x": 0.0,
+    "y": 0.57982,
+    "grid": 60,
+    "capture": "client23.json",
+    "sha256": "60c0931672ea2c63f6f5ae6201d70c7e56e957db953a33312ce0ef738b19b575"
+  },
+  {
+    "name": "enderzoology:wither_cat",
+    "aim": "gap",
+    "x": -0.40800000000000003,
+    "y": 0.57982,
+    "grid": 57,
+    "capture": "client23.json",
+    "sha256": "60c0931672ea2c63f6f5ae6201d70c7e56e957db953a33312ce0ef738b19b575"
+  },
+  {
+    "name": "aquaculture:arapaima",
+    "aim": "body",
+    "x": 0.136,
+    "y": 0.15582,
+    "grid": 17,
+    "capture": "client202.json",
+    "sha256": "50362114f546160157ef2d02532bf3e5ceeeb0b02657de84fcbbd550616ca5fb"
+  },
+  {
+    "name": "aquaculture:arapaima",
+    "aim": "gap",
+    "x": -0.40800000000000003,
+    "y": 0.8978200000000001,
+    "grid": 90,
+    "capture": "client202.json",
+    "sha256": "50362114f546160157ef2d02532bf3e5ceeeb0b02657de84fcbbd550616ca5fb"
+  },
+  {
+    "name": "aquaculture:atlantic_cod",
+    "aim": "body",
+    "x": 0.0,
+    "y": 0.15582,
+    "grid": 16,
+    "capture": "client181.json",
+    "sha256": "a10bde7e4ee658fa897e037e78bdca3365d33d34022408441e7bdf8f56cee866"
+  },
+  {
+    "name": "aquaculture:atlantic_cod",
+    "aim": "gap",
+    "x": -0.40800000000000003,
+    "y": 0.8978200000000001,
+    "grid": 90,
+    "capture": "client181.json",
+    "sha256": "a10bde7e4ee658fa897e037e78bdca3365d33d34022408441e7bdf8f56cee866"
+  }
+]

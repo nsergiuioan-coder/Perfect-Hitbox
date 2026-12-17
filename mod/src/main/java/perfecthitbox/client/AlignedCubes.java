@@ -38,11 +38,12 @@ final class AlignedCubes {
         if(pulse==null)return false;
         directAttempts++;
         try {
-            return pose.normal().isFinite() && pulse.ready(root,part,pose.pose(),session.quickTarget(yaw,partial),yaw,ox,oy,oz);
+            return pose.normal().isFinite() && pulse.ready(root,part,pose,session.quickTarget(yaw,partial),yaw,ox,oy,oz);
         } catch(RuntimeException | LinkageError incompatible){return false;}
     }
 
     PoseStack.Pose part(ModelPart part,PoseStack.Pose pose){return pulse.part(part,pose);}
+    boolean placed(ModelPart part,PoseStack parent){return pulse.placed(part,parent);}
 
     boolean begin(){
         if(busy)return false;

@@ -89,13 +89,13 @@ final class StateRecorder {
         // Never tick the prototype, and schedule at most one draw per advance.
         if(warm && warming==null){
             warming=create(mc,candidate,confirmation);
-            ClickGeometry.captureProfile(mc,warming,true);
+            ClickGeometry.captureDetached(mc,warming,true);
             return null;
         }
         var m=warm?warming:create(mc,candidate,confirmation);
         warming=null;
         if(warm)m.tickCount=8;
-        var mesh=ClickGeometry.captureProfile(mc,m,true);
+        var mesh=ClickGeometry.captureDetached(mc,m,true);
         var size=m.getDimensions(m.getPose());
         return new StateGeometry(mesh,size.width(),size.height());
     }

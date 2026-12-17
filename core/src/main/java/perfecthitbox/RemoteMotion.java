@@ -35,7 +35,7 @@ public final class RemoteMotion {
         return estimate(now,tracked,frames,px,py,pz,0);
     }
     public Vec estimate(int now,int tracked,int[] frames,double px,double py,double pz,double width){
-        return replay(now,tracked,frames,px,py,pz,width,null,false,Double.NaN).position();
+        return replay(now,tracked,frames,px,py,pz,width,null,false,Double.NaN,now).position();
     }
 
     /** Only for a fresh single-use receipt already accepted by FrameSync. */
@@ -48,22 +48,31 @@ public final class RemoteMotion {
     public record Replay(Vec position,boolean rejected){}
     private static final Replay ABSENT=new Replay(null,false), REJECTED=new Replay(null,true);
     public Replay adjudicate(int now,int tracked,int[] frames,double px,double py,double pz,double width,double delay){
-        return replay(now,tracked,frames,px,py,pz,width,null,false,delay);
+        return adjudicate(now,tracked,frames,px,py,pz,width,delay,now);
+    }
+
+    /** receivedAt comes from the same server-side receipt as frames. The
+     * scheduling gap is independently checked by FrameWindow.freshAttack. */
+    public Replay adjudicate(int now,int tracked,int[] frames,double px,double py,double pz,double width,double delay,int receivedAt){
+        return replay(now,tracked,frames,px,py,pz,width,null,false,delay,receivedAt);
     }
 
     /** Reconstruct vanilla's WalkAnimationState from the same interpolation
      * as the attack origin, only while the complete spawn sequence exists. */
     public Walk walk(int now,int tracked,int[] frames,double px,double py,double pz,double width,boolean flying,Vec observed){
+        return walk(now,tracked,frames,px,py,pz,width,flying,observed,now);
+    }
+    public Walk walk(int now,int tracked,int[] frames,double px,double py,double pz,double width,boolean flying,Vec observed,int receivedAt){
         if(frames==null || frames.length<3 || frames.length>MotionCurves.TICKS+1 ||
                 frames[0]<tracked || frames[0]>tracked+1 || last-count+1>tracked+1 || observed==null)return null;
         float[] state=new float[2];
         // This query may only reproduce the position already approved for this attack.
-        Vec pos=replay(now,tracked,frames,px,py,pz,width,state,flying,3).position();
+        Vec pos=replay(now,tracked,frames,px,py,pz,width,state,flying,3,receivedAt).position();
         if(pos==null || far(pos.x()-observed.x(),pos.y()-observed.y(),pos.z()-observed.z(),.002))return null;
         return new Walk(state[0],state[1]);
     }
 
-    private Replay replay(int now,int tracked,int[] frames,double px,double py,double pz,double width,float[] state,boolean flying,double delay){
+    private Replay replay(int now,int tracked,int[] frames,double px,double py,double pz,double width,float[] state,boolean flying,double delay,int receivedAt){
         if(count<3 || now-last<0 || now-last>1 || frames==null ||
             far(px-ax,py-ay,pz-az,.70))return ABSENT;
         int from=Math.max(tracked,last-count+1),prev=from-1,steps=0,seen=0,first=0;
@@ -94,7 +103,8 @@ public final class RemoteMotion {
             prev=tick;
         }
         if(seen<3)return ABSENT;
-        if(now-prev>5)return REJECTED;
+        int schedule=now-receivedAt;
+        if(schedule<0 || schedule>2 || receivedAt-prev<0 || now-prev>5)return REJECTED;
         if(far(px-x,py-y,pz-z,.90)){
             if(!(width>0) || !Double.isFinite(width) || smooth<Math.max(last-prev+3,last-first)
                     || far(px-ax,py-ay,pz-az,.25) || far(px-x,py-y,pz-z,1.25))return REJECTED;
@@ -105,11 +115,13 @@ public final class RemoteMotion {
                 // advanced past the last marker by the separately bounded
                 // current tick. Neither distance comes from the client.
                 // Never choose a second ray or a more favorable position.
-                int age=now-prev,k=(prev&7)*3;
+                // The network trip ends when the server receives the echo.
+                // Keep physical travel and the absolute age at attack time.
+                int age=receivedAt-prev,k=(prev&7)*3;
                 double sx=physical[k],sy=physical[k+1],sz=physical[k+2];
                 boolean withinNetwork=!far(px-sx,py-sy,pz-sz,.90) ||
                         last==now && !far(ax-sx,ay-sy,az-sz,.90);
-                if(!(delay>=0 && delay<=3) || age>4 || age>Math.ceil(delay)+1 ||
+                if(!(delay>=0 && delay<=3) || age>4 || age>Math.ceil(delay)+1 || now-prev>Math.ceil(delay)+2 ||
                         seen<12 || prev-first<10 || !withinNetwork ||
                         far(sx-x,sy-y,sz-z,.70))return REJECTED;
             }

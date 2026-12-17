@@ -1,8 +1,8 @@
-# Perfect Hitbox 0.6.0-alpha.25
+# Perfect Hitbox 0.6.0-alpha.26
 
 **Build sperimentale.** Minecraft Java 1.21.1, NeoForge 21.1.268 e Java 21.
 
-La [sincronizzazione visiva sperimentale](docs/alpha25.md) è facoltativa e richiede il consenso di entrambe le installazioni. Le verifiche sul combattimento in movimento sono ancora aperte.
+La [sincronizzazione visiva sperimentale](docs/alpha26.md) è facoltativa e richiede il consenso di entrambe le installazioni. I [risultati della alpha.26](docs/alpha26.md) distinguono i test di geometria dai colpi reali e dalle prestazioni.
 
 ## Multiplayer su server dedicato
 

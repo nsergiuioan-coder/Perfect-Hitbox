@@ -80,7 +80,7 @@ final class PoseRecorder {
             m.tickCount=1;
             m.moveTo(0,83,0,0,0);
             m.yBodyRot=m.yBodyRotO=m.yHeadRot=m.yHeadRotO=0;
-            var mesh=ClickGeometry.captureProfile(mc,m,true);
+            var mesh=ClickGeometry.captureDetached(mc,m,true);
             var values=ModelScale.candidates(m);
             if(values.isEmpty() || m.getBbWidth()!=prototype.getBbWidth() ||
                     m.getBbHeight()!=prototype.getBbHeight() || mesh.faceCount()>16384){
@@ -114,14 +114,14 @@ final class PoseRecorder {
             // The very first draw can expose a setup mesh which disappears
             // immediately. Start the sequence after its initialization pass.
             current.tickCount=0;
-            ClickGeometry.captureProfile(mc,current,false);
+            ClickGeometry.captureDetached(mc,current,false);
             current.tickCount=age+1;
         }
         return record(mc,current);
     }
 
     private short[] record(Minecraft mc,Mob mob) throws IOException {
-        Surface surface=ClickGeometry.captureProfile(mc,mob,preserveSlots);
+        Surface surface=ClickGeometry.captureDetached(mc,mob,preserveSlots);
         if(scaleField>=0){
             double scale=ModelScale.value(mob,scaleField);
             if(!Double.isFinite(scale))throw new IOException("Scale lost during capture");
@@ -193,7 +193,7 @@ final class PoseRecorder {
             // Some models only initialize bone transforms after a full render.
             // Do not tick or insert the detached entity into the level.
             recovering.tickCount++;
-            try{ClickGeometry.captureProfile(mc,recovering,true);}
+            try{ClickGeometry.captureDetached(mc,recovering,true);}
             catch(ClickGeometry.InvalidMesh ignored){}
             if(++warmup==7)recovering=null;
             return false;

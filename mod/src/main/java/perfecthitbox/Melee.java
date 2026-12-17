@@ -183,7 +183,7 @@ public final class Melee {
         if(trail==null || player.getServer().getTickCount()-trail.tick>1 ||
             trail.width!=mob.getBbWidth() || trail.height!=mob.getBbHeight() || trail.scale!=PoseSync.scale(mob))return null;
         if(frames!=null)return trail.remote==null?null:trail.remote.adjudicate(
-            player.getServer().getTickCount(),clock.start,frames,mob.getX(),mob.getY(),mob.getZ(),mob.getBbWidth(),delay);
+            player.getServer().getTickCount(),clock.start,frames,mob.getX(),mob.getY(),mob.getZ(),mob.getBbWidth(),delay,FrameSync.receivedAt(player,player.getServer().getTickCount()));
         return trail.path==null?null:new RemoteMotion.Replay(trail.path.estimate(mob.tickCount,delay,clock.tracked,mob.getX(),mob.getY(),mob.getZ()),false);
     }
 
@@ -316,7 +316,8 @@ public final class Melee {
                             if(trail!=null && trail.remote!=null)
                                 walk=trail.remote.walk(player.getServer().getTickCount(),clock.start,
                                     FrameSync.walkFrames(player,clock.start,elapsed),mob.getX(),mob.getY(),mob.getZ(),
-                                    mob.getBbWidth(),mob instanceof net.minecraft.world.entity.animal.FlyingAnimal,position);
+                                    mob.getBbWidth(),mob instanceof net.minecraft.world.entity.animal.FlyingAnimal,position,
+                                    FrameSync.receivedAt(player,player.getServer().getTickCount()));
                         }
                     }
                 }

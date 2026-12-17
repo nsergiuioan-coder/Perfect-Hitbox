@@ -63,7 +63,8 @@ public final class AutoPose {
     private static PoseSync.Request current;
     private static Encoding packed;
     private static boolean recorded,variantTurn=true;
-    private static long workNs,lastFrameNs,credit;
+    private static long workNs,frameStart;
+    private static final RecordingBudget allowance=new RecordingBudget();
     public static boolean busy(){
         return !queue.isEmpty() || current!=null || packed!=null || variantJob!=null || !variants.isEmpty();
     }
@@ -80,7 +81,8 @@ public final class AutoPose {
         clearRecording();
         seen.clear();queue.clear();packed=null;
         variants.clear();variantJob=null;variantTurn=true;session=null;
-        workNs=lastFrameNs=credit=0;
+        workNs=frameStart=0;
+        allowance.reset();
     }
 
     private static void sendProfile(){
@@ -126,22 +128,20 @@ public final class AutoPose {
             clearRecording();
         }
     }
+    @SubscribeEvent public static void beforeFrame(RenderFrameEvent.Pre event){
+        frameStart=busy()?System.nanoTime():0;
+    }
     @SubscribeEvent public static void render(RenderFrameEvent.Post event){
         if(!busy())return;
         var mc=Minecraft.getInstance();
         if(session==null || mc.getConnection()!=session || !session.isAcceptingMessages()){reset();return;}
         if(mc.level==null || mc.player==null || mc.player.tickCount<30 || mc.getOverlay()!=null)return;
         long start=System.nanoTime();
-        // Charge actual render-thread work, including any overshoot. A heavy
-        // renderer must yield future frames instead of eating the same time
-        // again each frame. Never accumulate a burst while the game is paused.
-        credit=Math.min(240000L,credit+Math.clamp(start-lastFrameNs,0L,50000000L)/85);
-        lastFrameNs=start;
-        if(credit<85000L)return;
+        long budget=allowance.begin(start,frameStart==0?0:start-frameStart,mc.options.framerateLimit().get(),mc.options.enableVsync().get());
+        if(budget==0)return;
         boolean sendBase=packed!=null && packed.data().isDone();
         boolean sendExtra=variantJob!=null && variantJob.isDone();
         if(!sendBase && !sendExtra && !canRecord() && (variantJob!=null || variants.isEmpty()))return;
-        long budget=credit;
         try {
             if(sendBase)sendProfile();
             if(System.nanoTime()-start>=budget)return;
@@ -165,7 +165,7 @@ public final class AutoPose {
         }finally{
             long cost=System.nanoTime()-start;
             workNs+=cost;
-            credit=Math.max(-5000000L,credit-cost);
+            allowance.charge(cost);
         }
     }
     public static long workNs(){return workNs;}

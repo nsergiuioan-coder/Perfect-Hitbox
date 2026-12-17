@@ -23,6 +23,27 @@ import perfecthitbox.client.ClickGeometry;
 @Mod("phclient")
 public class SyncedClient extends SyncGrid {
     private int stage;
+    private static final boolean monitorImport=Boolean.getBoolean("lab.import");
+    private long frameStarted,renderNs,lastImport,workBefore;
+    private int frames;
+    @SubscribeEvent public void frameStart(net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event){
+        if(monitorImport)frameStarted=System.nanoTime();
+    }
+    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.HIGHEST)
+    public void frameEnd(net.neoforged.neoforge.client.event.RenderFrameEvent.Post event){
+        if(monitorImport && frameStarted!=0){
+            renderNs+=System.nanoTime()-frameStarted;
+            frames++;
+        }
+    }
+    private void importStats(Minecraft mc){
+        long now=System.nanoTime(),elapsed=now-lastImport;
+        if(elapsed<1_000_000_000L)return;
+        long work=perfecthitbox.client.AutoPose.workNs();
+        if(lastImport!=0)System.out.println("IMPORT_STATS "+mc.player.tickCount+" "+frames+" "+elapsed+
+                " "+renderNs+" "+(work-workBefore)+" "+mc.options.framerateLimit().get());
+        lastImport=now;workBefore=work;frames=0;renderNs=0;
+    }
     private Mob actor;
     private boolean connected;
     private Map<String,Object> row;
@@ -231,6 +252,7 @@ public class SyncedClient extends SyncGrid {
         }
         if(mc.player==null || mc.level==null || mc.getOverlay()!=null || mc.player.tickCount<15)return;
         if(mc.screen!=null)mc.setScreen(null);
+        if(monitorImport)importStats(mc);
         mc.player.setYRot(waitingYaw);mc.player.setYHeadRot(waitingYaw);mc.player.setXRot(0);
         if(continuous)mc.player.yRotO=mc.player.yHeadRotO=waitingYaw;
         if(Files.exists(dir.resolve("server"+stage+".json"))){stage++;actor=null;return;}

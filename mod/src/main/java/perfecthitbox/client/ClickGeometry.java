@@ -42,6 +42,23 @@ public final class ClickGeometry implements MultiBufferSource {
         return captureProfile(mc,mob,false,VisualSession.forMob(mob));
     }
 
+    // A renderer can query the client clock instead of its partial-tick argument.
+    // Only the recording thread, while drawing an isolated prototype, may see
+    // a fixed clock. Live variants, transition sampling and normal draws keep
+    // the actual timer, even when the recorder yields between frames.
+    private static volatile Thread recordingThread;
+    public static boolean recordingPrototype(){
+        return recordingThread==Thread.currentThread();
+    }
+
+    static Surface captureDetached(Minecraft mc,Mob mob,boolean preserveSlots) {
+        if(!mc.isSameThread() || sampling || recordingThread!=null || mob.isAddedToLevel())
+            throw new IllegalStateException("Expected a detached prototype");
+        recordingThread=Thread.currentThread();
+        try{return captureProfile(mc,mob,preserveSlots,null);}
+        finally{recordingThread=null;}
+    }
+
     static Surface captureProfile(Minecraft mc,Mob mob,boolean preserveSlots) {
         return captureProfile(mc,mob,preserveSlots,null);
     }

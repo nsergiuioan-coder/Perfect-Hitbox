@@ -71,6 +71,26 @@ class RemoteMotionTest {
         for(int i=1;i<=12;i++)m.record(i,.14*i,0,0,.66,0,0,0,0);
         assertNull(m.confirmed(12,1,f,1.68,0,0,.9,0));
     }
+    @Test void verifiedReceiptSeparatesSchedulingWithoutExtendingSpatialBounds(){
+        var m=new RemoteMotion();
+        for(int i=1;i<=17;i++)m.record(i,.16*i,0,0,.48*(i/3),0,0,0,0);
+        int[] f={1,2,3,4,5,6,7,8,9,10,11,12};
+        // Marker at 12, receipt at 15, attack at 17. Live drift is 1.12.
+        var replay=m.adjudicate(17,1,f,2.72,0,0,.85,3,15);
+        assertEquals(1.6,replay.position().x(),1e-8);
+        assertNotNull(m.walk(17,1,f,2.72,0,0,.85,false,replay.position(),15));
+        assertNull(m.walk(17,1,f,2.72,0,0,.85,false,replay.position()));
+        assertNull(m.confirmed(17,1,f,2.72,0,0,.85,3));
+        assertTrue(m.adjudicate(17,1,f,2.72,0,0,.85,3,14).rejected());
+        assertTrue(m.adjudicate(17,1,f,2.72,0,0,.85,3,18).rejected());
+        assertTrue(m.adjudicate(17,1,f,2.72,0,0,.85,2,15).rejected());
+        assertTrue(m.adjudicate(17,1,f,2.91,0,0,.85,3,15).rejected());
+        assertTrue(m.adjudicate(18,1,f,2.72,0,0,.85,3,16).rejected());
+        m.reset();
+        for(int i=1;i<=17;i++)m.record(i,.19*i,0,0,.19*i,0,0,0,0);
+        assertTrue(m.adjudicate(17,1,f,3.23,0,0,.85,3,15).rejected());
+    }
+
     @Test void largeCorrectionCannotBorrowAnEarlierJump(){
         var m=new RemoteMotion();
         double[] x={0,0,0,.69,.94,1.19,1.44,1.69,1.94};

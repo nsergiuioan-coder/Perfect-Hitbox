@@ -1,6 +1,7 @@
 package perfecthitbox.client.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -15,6 +16,12 @@ import perfecthitbox.client.AlignedBuffer;
 @Mixin(ModelPart.class)
 abstract class PartCompileMixin {
     private static final String PH_RENDER_PART="render(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V";
+
+    @WrapWithCondition(method=PH_RENDER_PART,require=0,at=@At(value="INVOKE",target=
+        "Lnet/minecraft/client/model/geom/ModelPart;translateAndRotate(Lcom/mojang/blaze3d/vertex/PoseStack;)V"))
+    private boolean perfecthitbox$place(ModelPart part,PoseStack stack,@Local(argsOnly=true) VertexConsumer sink){
+        return !(sink instanceof AlignedBuffer.Deferred deferred && deferred.placed(part,stack));
+    }
 
     @ModifyExpressionValue(method=PH_RENDER_PART,require=0,at=@At(value="INVOKE",target=
         "Lcom/mojang/blaze3d/vertex/PoseStack;last()Lcom/mojang/blaze3d/vertex/PoseStack$Pose;"))

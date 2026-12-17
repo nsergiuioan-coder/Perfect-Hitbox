@@ -182,7 +182,8 @@ final class DirectPulse {
         return Math.abs(x)<=128 && Math.abs(y)<=128 && Math.abs(z)<=128;
     }
 
-    boolean ready(ModelPart root,ModelPart part,Matrix4f m,Surface target,double yaw,float ox,float oy,float oz){
+    boolean ready(ModelPart root,ModelPart part,PoseStack.Pose pose,Surface target,double yaw,float ox,float oy,float oz){
+        var m=pose.pose();
         if(target==null || root!=nodes[0].part || part!=parent ||
             !near(ox,oy,oz) || !(Math.abs(m.m30()-ox)+Math.abs(m.m31()-oy)+Math.abs(m.m32()-oz)<=32) ||
             !m.isAffine())return false;
@@ -205,7 +206,24 @@ final class DirectPulse {
             sx+=x;sy+=y;sz+=z;
         }
         index=0;
-        return sx*sx+sy*sy+sz*sz<=sum*sum;
+        if(!(sx*sx+sy*sy+sz*sz<=sum*sum))return false;
+        eligibleLeaves+=leaves.length;
+        return true;
+    }
+
+    static long reusedLeaves,eligibleLeaves;
+    // Same calls, order and live parent pose as ModelPart.translateAndRotate.
+    // Reuse only the local unit-scale rotation measured during enrollment.
+    boolean placed(ModelPart part,PoseStack stack){
+        if(index>=byCube.length)return false;
+        var leaf=byCube[index];
+        if(leaf==null || leaf.part!=part || part.getClass()!=ModelPart.class || !part.visible || part.skipDraw ||
+            part.xScale!=1 || part.yScale!=1 || part.zScale!=1 ||
+            leaf.rx!=part.xRot || leaf.ry!=part.yRot || leaf.rz!=part.zRot)return false;
+        stack.translate(part.x/16,part.y/16,part.z/16);
+        if(leaf.rx!=0 || leaf.ry!=0 || leaf.rz!=0)stack.mulPose(leaf.rotation);
+        reusedLeaves++;
+        return true;
     }
 
     private boolean refresh(Matrix4f m,Surface target,double yaw,boolean changed){

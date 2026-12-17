@@ -87,6 +87,7 @@ public final class AlignedBuffer implements MultiBufferSource {
 
     public interface Deferred {
         void body(ModelPart root);
+        boolean placed(ModelPart part,PoseStack parent);
         PoseStack.Pose part(ModelPart part,PoseStack.Pose pose);
         VertexConsumer stream();
         boolean defer(ModelPart.Cube cube,Preload.Shape shape,PoseStack.Pose pose,int light,int overlay,int color);
@@ -101,6 +102,10 @@ public final class AlignedBuffer implements MultiBufferSource {
 
         @Override public void body(ModelPart root){
             if(count==0 && data!=null && pending==null)this.root=root;
+        }
+
+        @Override public boolean placed(ModelPart part,PoseStack parent){
+            return pending!=null && pending.fast && pending.placed(part,parent);
         }
 
         @Override public PoseStack.Pose part(ModelPart part,PoseStack.Pose pose){

@@ -146,6 +146,13 @@ public class PerfClient {
                     counters.add(Long.toString(count.getLong(null)));
                 }
                 signal("direct"+stage,String.join(",",counters));
+                try{
+                    var type=Class.forName("perfecthitbox.client.DirectPulse");
+                    var cached=type.getDeclaredField("reusedLeaves");
+                    var eligible=type.getDeclaredField("eligibleLeaves");
+                    cached.setAccessible(true);eligible.setAccessible(true);
+                    signal("rotations"+stage,cached.getLong(null)+","+eligible.getLong(null));
+                }catch(NoSuchFieldException previous){/* Pre-cache build. */}
                 signal("dynamic"+stage,Integer.toString(running));
                 signal("aligned"+stage,Integer.toString(active));
             }catch(ReflectiveOperationException ex){throw new AssertionError(ex);}

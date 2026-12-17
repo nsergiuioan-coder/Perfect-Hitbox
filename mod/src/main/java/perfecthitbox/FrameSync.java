@@ -114,6 +114,12 @@ public final class FrameSync {
         var sync=SESSIONS.get(p);
         return sync!=null && sync.replay && tick-sync.armedAt>=0 && tick-sync.armedAt<=1;
     }
+    // Called on the server thread in the same transaction as consume().
+    // No client timestamp or packet field contributes to this value.
+    static int receivedAt(ServerPlayer p,int fallback){
+        var sync=SESSIONS.get(p);
+        return sync==null?fallback:sync.receivedAt;
+    }
     static int[] consume(ServerPlayer p,double delay){
         FrameSync sync=SESSIONS.get(p);
         if(sync==null || !sync.armed)return null;
