@@ -4,14 +4,14 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.Comparator;
 
-/** Pick large triangles once, then keep the same slots across all poses. */
+/** Rank exterior triangles once, then keep the same slots across all poses. */
 public final class FaceBudget {
     private final int original;
     private final int[] ranked;
 
     public FaceBudget(Surface pose) throws IOException {
         original=pose.faceCount();
-        if(original<1 || original>16384)throw new IOException("Recording face count");
+        if(original<1 || original>32768)throw new IOException("Recording face count");
         Integer[] order=new Integer[original];
         double[] scores=new double[original];
         int[] ix=pose.indices();
@@ -25,6 +25,7 @@ public final class FaceBudget {
             if(!Double.isFinite(scores[i]))throw new IOException("Invalid area");
             order[i]=i;
         }
+        if(original>PoseProfile.MAX_FACES)SurfaceExposure.prioritize(pose,scores);
         Arrays.sort(order,Comparator.comparingDouble((Integer i)->-scores[i]));
         if(scores[order[0]]==0)throw new IOException("Empty model");
         ranked=Arrays.stream(order).mapToInt(Integer::intValue).toArray();

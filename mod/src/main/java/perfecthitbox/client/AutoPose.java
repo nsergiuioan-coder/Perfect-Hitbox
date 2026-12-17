@@ -102,7 +102,7 @@ public final class AutoPose {
                     });
                     return;
                 }
-            }while(System.nanoTime()-start<budget);
+            }while(!recorder.waiting() && System.nanoTime()-start<budget);
         }catch(Exception | LinkageError ex) {
             com.mojang.logging.LogUtils.getLogger().warn("No automatic collision profile for {}: {}",current,ex.toString());
             recorder=null;packed=null;current=null;
@@ -115,7 +115,9 @@ public final class AutoPose {
     public static long workNs(){return workNs;}
     public static byte[] build(Minecraft mc,Mob mob) throws java.io.IOException {
         var job=new PoseRecorder(mob);
-        while(!job.advance(mc)){}
+        while(!job.advance(mc)){
+            if(job.waiting())java.util.concurrent.locks.LockSupport.parkNanos(100000L);
+        }
         return job.encode();
     }
 }

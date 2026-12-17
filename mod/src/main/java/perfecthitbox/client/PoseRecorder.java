@@ -6,7 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Mob;
 import perfecthitbox.*;
 
-/** One isolated, incremental recording. Only quantized snapshots leave the render thread. */
+/** One isolated recording. Workers receive only detached geometry or quantized snapshots. */
 final class PoseRecorder {
     private final Mob prototype;
     private Mob current;
@@ -22,6 +22,8 @@ final class PoseRecorder {
     private Surface neutral;
     private double width,height;
     private FaceBudget budget;
+    private java.util.concurrent.CompletableFuture<FaceBudget> ranking;
+    boolean waiting(){return ranking!=null && !ranking.isDone();}
     private static final class ChangedTopology extends IOException {}
     PoseRecorder(Mob mob){prototype=mob;}
 
@@ -41,7 +43,14 @@ final class PoseRecorder {
             neutral=surface;
             width=mob.getBbWidth();
             height=mob.getBbHeight();
-            if(surface.faceCount()>PoseProfile.MAX_FACES)budget=new FaceBudget(surface);
+            if(surface.faceCount()>PoseProfile.MAX_FACES){
+                Surface captured=surface;
+                ranking=java.util.concurrent.CompletableFuture.supplyAsync(()->{
+                    try{return new FaceBudget(captured);}
+                    catch(IOException ex){throw new java.io.UncheckedIOException(ex);}
+                });
+                return null;
+            }
         }
         if(surface.faceCount()!=neutral.faceCount())throw new ChangedTopology();
         if(budget!=null)surface=budget.select(surface,PoseProfile.MAX_FACES);
@@ -80,7 +89,7 @@ final class PoseRecorder {
         }
     }
     private void restart(){
-        neutral=null;budget=null;current=null;
+        neutral=null;budget=null;current=null;ranking=null;
         moving=view=ageDriven=false;rotates=true;
         ageError=relativeError=0;sparse=null;gap=2;
         angle=-2;tick=0;
@@ -88,7 +97,17 @@ final class PoseRecorder {
     private boolean step(Minecraft mc) throws IOException {
         if(angle>=9)return calibrate(mc);
         if(angle==-2){
-            if(tick==0)frames[4][0]=sample(mc,0,4,0);
+            if(tick==0){
+                if(ranking==null){
+                    frames[4][0]=sample(mc,0,4,0);
+                    if(ranking!=null)return false;
+                }else{
+                    if(waiting())return false;
+                    budget=ranking.join();
+                    ranking=null;
+                    frames[4][0]=MotionCurves.quantize(budget.select(neutral,PoseProfile.MAX_FACES),width,height);
+                }
+            }
             else delayed[tick-1]=sample(mc,0,4,11+tick);
             if(++tick==5){
                 for(short[] s:delayed)if(!Arrays.equals(s,frames[4][0]))moving=true;

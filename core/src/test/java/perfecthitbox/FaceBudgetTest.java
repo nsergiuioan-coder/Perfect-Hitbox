@@ -5,6 +5,16 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FaceBudgetTest {
+    @Test void exteriorDetailBeatsRedundantInteriorFaces()throws Exception{
+        double[] xyz={0,0,0,2,0,0,0,2,0, 3,0,0,3.3,0,0,3,.3,0};
+        int[] ix=new int[(PoseProfile.MAX_FACES+1)*3];
+        for(int i=0;i<ix.length;i++)ix[i]=i%3;
+        for(int i=0;i<3;i++)ix[ix.length-3+i]=3+i;
+        var mesh=new Surface(xyz,ix);
+        var limited=new FaceBudget(mesh).select(mesh,PoseProfile.MAX_FACES);
+        assertTrue(Direct.first(new Ray(new Vec(3.05,.05,1),new Vec(0,0,-1),2),limited,2).isPresent());
+        assertTrue(Direct.first(new Ray(new Vec(.4,.4,1),new Vec(0,0,-1),2),limited,2).isPresent());
+    }
     private static Surface pair(double a,double b) {
         return new Surface(new double[]{0,0,0,a,0,0,0,a,0, 0,0,1,b,0,1,0,b,1},new int[]{0,1,2,3,4,5});
     }

@@ -1,6 +1,10 @@
-# Perfect Hitbox 0.5.7
+# Perfect Hitbox 0.5.8
 
 **Build sperimentale.** Minecraft Java 1.21.1, NeoForge 21.1.268 e Java 21.
+
+La 0.5.8 stima quali superfici siano esposte osservando i modelli più grandi da più angoli. Il calcolo avviene in background durante la creazione dei profili e mantiene il limite di 1.024 triangoli. La modifica si applica ai profili generati da questa build. I profili già presenti in cache restano invariati.
+
+Con una cache nuova, il server dedicato e quello integrato hanno superato il 99% per 216 tipi sui 232 misurabili delle 19 mod. Altri sei tipi non erano selezionabili e un modello aveva vertici non validi. Sono stati osservati quattro danni negli spazi vuoti. Il test client ha registrato un errore su 168.432 raggi. Questi risultati riguardano il pacchetto da 19 mod, distinto dalla prova con Cobblemon riportata più avanti.
 
 ## Vedere le hitbox
 
