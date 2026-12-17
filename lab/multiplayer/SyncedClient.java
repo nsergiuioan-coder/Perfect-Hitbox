@@ -26,10 +26,14 @@ public class SyncedClient extends SyncGrid {
     private Mob actor;
     private boolean connected;
     private Map<String,Object> row;
-    private final java.lang.reflect.Method capture,place,turn;
+    private static final boolean visual=Boolean.getBoolean("lab.visual");
+    private static final boolean noise=visual && Boolean.getBoolean("lab.visualNoise");
+    private final java.lang.reflect.Method capture,rawCapture,place,turn;
 
     public SyncedClient()throws Exception{
         capture=ClickGeometry.class.getDeclaredMethod("captureProfile",Minecraft.class,Mob.class);
+        rawCapture=visual?ClickGeometry.class.getDeclaredMethod("captureProfile",Minecraft.class,Mob.class,boolean.class):null;
+        if(visual)rawCapture.setAccessible(true);
         place=Camera.class.getDeclaredMethod("setPosition",Vec3.class);
         turn=Camera.class.getDeclaredMethod("setRotation",float.class,float.class);
         capture.setAccessible(true);place.setAccessible(true);turn.setAccessible(true);
@@ -38,6 +42,53 @@ public class SyncedClient extends SyncGrid {
 
     @SubscribeEvent public void hold(EntityTickEvent.Pre e){
         if(actor!=null && e.getEntity()==actor && actor.tickCount>=settle)e.setCanceled(true);
+    }
+
+    // Compare emitted corners in draw order, in local block coordinates.
+    // A changed triangle count has no direct correspondence. Report the
+    // affected rays separately instead of assigning zero displacement.
+    private static double displacement(Surface a,Surface b){
+        if(a.indices().length!=b.indices().length)return -1;
+        double largest=0;
+        for(int i=0;i<a.indices().length;i++){
+            int j=3*a.indices()[i],k=3*b.indices()[i];
+            double dx=a.xyz()[j]-b.xyz()[k],dy=a.xyz()[j+1]-b.xyz()[k+1],dz=a.xyz()[j+2]-b.xyz()[k+2];
+            largest=Math.max(largest,dx*dx+dy*dy+dz*dz);
+        }
+        if(!Double.isFinite(largest))throw new IllegalStateException("Non-finite visual geometry");
+        return Math.sqrt(largest);
+    }
+
+    // Route a real dispatcher call into an isolated consumer, with sampling
+    // disabled. This exercises the same mixin as an ordinary world draw.
+    private Surface displayed(Minecraft mc){
+        var batch=new perfecthitbox.Assembler.Batch(null);
+        var dispatcher=mc.getEntityRenderDispatcher();
+        net.minecraft.client.renderer.MultiBufferSource buffers=type->{
+            var output=type.format()==com.mojang.blaze3d.vertex.DefaultVertexFormat.NEW_ENTITY &&
+                    type.mode()==com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS?
+                    batch.open(perfecthitbox.Assembler.Mode.QUADS):null;
+            return new com.mojang.blaze3d.vertex.VertexConsumer(){
+                public com.mojang.blaze3d.vertex.VertexConsumer addVertex(float x,float y,float z){
+                    if(output!=null)output.accept(x,y,z);
+                    return this;
+                }
+                public com.mojang.blaze3d.vertex.VertexConsumer setColor(int r,int g,int b,int a){return this;}
+                public com.mojang.blaze3d.vertex.VertexConsumer setUv(float u,float v){return this;}
+                public com.mojang.blaze3d.vertex.VertexConsumer setUv1(int u,int v){return this;}
+                public com.mojang.blaze3d.vertex.VertexConsumer setUv2(int u,int v){return this;}
+                public com.mojang.blaze3d.vertex.VertexConsumer setNormal(float x,float y,float z){return this;}
+            };
+        };
+        dispatcher.render(actor,0,0,0,actor.getYRot(),1,new com.mojang.blaze3d.vertex.PoseStack(),buffers,
+                dispatcher.getPackedLightCoords(actor,1));
+        return batch.finish();
+    }
+
+    private Surface raw(Minecraft mc)throws Exception{
+        Surface mesh=(Surface)rawCapture.invoke(null,mc,actor,false);
+        if(mesh.faceCount()==0)throw new IllegalStateException("empty original surface");
+        return mesh;
     }
 
     private void render(Minecraft mc,JsonArray input)throws Exception{
@@ -95,6 +146,9 @@ public class SyncedClient extends SyncGrid {
                 pose(actor,x,y,z,i);
                 record.put("before",snapshot(actor));record.put("pose",i);record.put("reach",reach);
                 StringBuilder mask=new StringBuilder();
+                StringBuilder original=visual?new StringBuilder(121):null,repeat=noise?new StringBuilder(121):null;
+                int unmatched=0,unmatchedNoise=0;
+                double largest=0,rawDrift=0;
                 int min=Integer.MAX_VALUE,max=0;
                 for(int j=0;j<121;j++){
                     var eye=eye(viewer,x,y,z,w,h,j);
@@ -113,8 +167,38 @@ public class SyncedClient extends SyncGrid {
                     var ray=new Ray(new Vec(offset.x,offset.y,offset.z),new Vec(direction.x,direction.y,direction.z),reach);
                     mask.append(Direct.first(ray,mesh,Double.POSITIVE_INFINITY).isPresent()?'1':'0');
                     if(j==0)record.put("afterFirst",snapshot(actor));
+                    if(visual){
+                        // Keep the normal capture first. Neither the camera,
+                        // actor tick nor the ray is advanced for the controls.
+                        Surface unmodified=raw(mc);
+                        original.append(Direct.first(ray,unmodified,Double.POSITIVE_INFINITY).isPresent()?'1':'0');
+                        double delta=displacement(mesh,unmodified);
+                        if(delta<0)unmatched++;else largest=Math.max(largest,delta);
+                        if(j==0 && Boolean.getBoolean("lab.dispatcher")){
+                            var displayed=displayed(mc);
+                            record.put("displayedFaces",displayed.faceCount());
+                            record.put("displayedVsClick",displacement(displayed,mesh));
+                            record.put("displayedVsOriginal",displacement(displayed,unmodified));
+                        }
+                        if(noise){
+                            Surface again=raw(mc);
+                            repeat.append(Direct.first(ray,again,Double.POSITIVE_INFINITY).isPresent()?'1':'0');
+                            double drift=displacement(unmodified,again);
+                            if(drift<0)unmatchedNoise++;else rawDrift=Math.max(rawDrift,drift);
+                        }
+                    }
                 }
                 record.put("mask",mask.toString());record.put("minFaces",min);record.put("maxFaces",max);
+                if(visual){
+                    record.put("originalMask",original.toString());
+                    record.put("unmatchedRays",unmatched);
+                    if(unmatched<121)record.put("maxDisplacement",largest);
+                    if(noise){
+                        record.put("repeatMask",repeat.toString());
+                        record.put("unmatchedNoiseRays",unmatchedNoise);
+                        if(unmatchedNoise<121)record.put("maxRawDrift",rawDrift);
+                    }
+                }
                 record.put("after",snapshot(actor));
             }
         }finally{

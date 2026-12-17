@@ -22,6 +22,7 @@ def sha(path):
 
 def arguments():
     p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--visual-sync",action="store_true",help="Enable the optional reference channel in both JVMs")
     p.add_argument("mode",choices=("accuracy","calibrate","perf"))
     p.add_argument("--hidden",action="store_true",required=True)
     p.add_argument("--check",action="store_true",help="Validate local inputs only. No Java or files created.")
@@ -44,6 +45,7 @@ def arguments():
     group.add_argument("--static",action="store_true",help="Also test stationary targets")
     group.add_argument("--server-only",action="store_true",help="Remove Perfect Hitbox from client")
     group=p.add_argument_group("perf")
+    group.add_argument("--guardians",action="store_true",help="Replace the mixed crowd with Guardians")
     group.add_argument("--scenes",default="32,100,300")
     group.add_argument("--boss",action="store_true",help="Single concurrent Charybdis, requires Tensura pack")
     group.add_argument("--order",choices=("off,on","on,off","off","on"),default="off,on")
@@ -53,6 +55,7 @@ def arguments():
     a=p.parse_args()
     if not a.check and (not a.out or a.out.exists()):
         p.error("Supply --out with a new directory name")
+    if a.guardians and (a.mode!="perf" or a.boss):p.error("--guardians needs perf without --boss")
     if (a.mode!="perf" and a.boss) or (a.mode=="perf" and a.pack) or (
             a.mode!="accuracy" and (a.gap or a.static or a.server_only or a.transitions)):
         p.error("Wrong mode for selected options")
@@ -142,7 +145,7 @@ def run_pair(a,launch,base,fixtures,mode):
             raise RuntimeError("Unexpected product JAR in disabled profile")
         save(out/(home.name+"-mods.json"),{f.name:sha(f)for f in mods.glob("*.jar")})
     if server_on:
-        generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9","poses-v10","poses-v11","poses-v12") else "poses-v12"
+        generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9","poses-v10","poses-v11","poses-v12","poses-v13") else "poses-v13"
         target=game/"config/perfecthitbox"/generation
         target.mkdir(parents=True)
         for f in a.profiles:shutil.copy(f,target)
@@ -161,6 +164,8 @@ def run_pair(a,launch,base,fixtures,mode):
     (client/"options.txt").write_text(options)
     (out/"options.txt").write_text(options)
     common={"lab.port":port,"lab.sync":p,"lab.product":str(client_on).lower()}
+    if a.guardians:common["lab.guardians"]="true"
+    if a.visual_sync:common["perfecthitbox.visualSync"]="true"
     if calibrating:
         common.update({"lab.user":"PH"+secrets.token_hex(7),"lab.settle":a.settle})
     if perf:
@@ -216,7 +221,7 @@ def main():
     a.out=a.out.resolve()
     a.out.mkdir(parents=True)
     save(a.out/"setup.json",dict(mode=a.mode,product=a.jar.name,sha256=a.digest,scenes=a.scenes,
-        cases=a.cases,order=a.order,server_only=a.server_only,warm=a.warm,seconds=a.seconds,reach=a.reach,
+        cases=a.cases,order=a.order,visual_sync=a.visual_sync,guardians=a.guardians,server_only=a.server_only,warm=a.warm,seconds=a.seconds,reach=a.reach,
         settle_ticks=a.settle,transitions={x.name:sha(x)for x in a.transition_files},
         profiles={x.name:sha(x) for x in a.profiles},sources={x.name:sha(x)for x in HERE.iterdir()if x.suffix in (".java",".py")}))
     with tempfile.TemporaryDirectory(prefix="ph-tcp-") as tmp:

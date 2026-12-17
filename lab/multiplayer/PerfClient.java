@@ -120,6 +120,22 @@ public class PerfClient {
         if(start==0){start=last=now;return;}
         frames[n++]=now-last;last=now;
         if(now-start<duration)return;
+        if(enabled && Boolean.getBoolean("lab.guardians") && Boolean.getBoolean("perfecthitbox.visualSync")){
+            try{
+                var cls=Class.forName("perfecthitbox.client.VisualSession");
+                var field=cls.getDeclaredField("sessions");
+                var alignment=cls.getDeclaredField("alignment");
+                field.setAccessible(true);
+                alignment.setAccessible(true);
+                var sessions=(java.util.Map<?,?>)field.get(null);
+                int active=0;
+                for(int id:ids){
+                    Object session=sessions.get(mc.level.getEntity(id));
+                    if(session!=null && alignment.get(session)!=null)active++;
+                }
+                signal("aligned"+stage,Integer.toString(active));
+            }catch(ReflectiveOperationException ex){throw new AssertionError(ex);}
+        }
         int moving=0;
         for(boolean m:moved)if(m)moving++;
         if(!loaded(mc))throw new AssertionError("scene unloaded");

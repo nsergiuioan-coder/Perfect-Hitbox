@@ -16,12 +16,23 @@ cli.add_argument("--expand",action="store_true")
 cli.add_argument("--continuous",action="store_true",help="Render all simulated ticks 1..42, measuring every seventh tick")
 cli.add_argument("--control",action="store_true",help="Also measure the base profile on the identical actor (alpha.17+)")
 cli.add_argument("--near-origin",action="store_true",help="Center the grid at x=z=0.5 instead of the GameTest anchor, preserving height")
-cli.add_argument("--import-list",type=Path,help="Files to omit and rebuild via temporary localhost DevPlayer operator (v12)")
-cli.add_argument("--generation",choices=("6","7","8","9","10","11","12"),help="Cache generation for raw profiles, e.g. --generation 12")
+cli.add_argument("--dispatcher",action="store_true",help="Compare world renderer to CPU capture once per pose")
+visual=cli.add_mutually_exclusive_group()
+visual.add_argument("--visual-sync",action="store_true",help="Enable visual synchronization in both JVMs and collect raw client masks")
+visual.add_argument("--visual-client-only",action="store_true",help="Enable visual synchronization only in the client JVM")
+visual.add_argument("--visual-server-only",action="store_true",help="Enable visual synchronization only in the server JVM")
+cli.add_argument("--visual-noise",action="store_true",help="Repeat each original draw to measure renderer drift in a visual mode")
+cli.add_argument("--import-list",type=Path,help="Files to omit and rebuild via temporary localhost DevPlayer operator (v13)")
+cli.add_argument("--generation",choices=("6","7","8","9","10","11","12","13"),help="Cache generation for raw profiles, e.g. --generation 13")
 cli.add_argument("--seed",type=int,default=424242)
 cli.add_argument("--settle",type=int,default=0,choices=range(7),help="Allow initial entity ticks before freezing")
 cli.add_argument("--check",action="store_true")
 a=cli.parse_args()
+visualClient=a.visual_sync or a.visual_client_only
+visualServer=a.visual_sync or a.visual_server_only
+measureVisual=visualClient or visualServer
+if a.dispatcher and not measureVisual:cli.error("--dispatcher requires a visual mode")
+if a.visual_noise and not measureVisual:cli.error("--visual-noise requires a visual mode")
 lab=HERE
 a.jar=product=a.jar.resolve(strict=True)
 a.deps=deps=sorted(a.mods.resolve(strict=True).glob("*.jar"))
@@ -38,7 +49,7 @@ else:
         "goblins_tyranny:bard","mowziesmobs:naga","upgrade_aquatic:flare","upgrade_aquatic:thrasher"]
 
 if not 1<=len(ids)<=500:cli.error("Need 1 to 500 IDs")
-generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9","poses-v10","poses-v11","poses-v12") else "poses-v12"
+generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9","poses-v10","poses-v11","poses-v12","poses-v13") else "poses-v13"
 if a.generation:generation="poses-v"+a.generation
 inputs={generation:a.cache.resolve(strict=True)}
 counts={k:len(list(v.glob("*.ph"))) for k,v in inputs.items()}
@@ -95,6 +106,16 @@ def report(origin):
                     renderChanges=differences(cb["synced"],c["after"]["synced"]),
                     variantEqual=sb["variant"]==cb["variant"],blocked=s["other"],client_mask=c["mask"],
                     total_mask=s["mask"],box_mask=s["box"])
+                if measureVisual:
+                    original=c["originalMask"]
+                    if len(original)!=121 or set(original)-set("01"):raise ValueError("Invalid original mask")
+                    item.update(originalMask=original,maxDisplacement=c.get("maxDisplacement"),
+                        unmatchedRays=c["unmatchedRays"],visualChanged=sum(x!=y for x,y in zip(original,c["mask"],strict=True)))
+                    if a.visual_noise:
+                        repeat=c["repeatMask"]
+                        if len(repeat)!=121 or set(repeat)-set("01"):raise ValueError("Invalid repeat mask")
+                        item.update(repeatMask=repeat,maxRawDrift=c.get("maxRawDrift"),
+                            unmatchedNoiseRays=c["unmatchedNoiseRays"],rawChanged=sum(x!=y for x,y in zip(original,repeat,strict=True)))
                 group.append(item);scores.update(cnt)
             poses.extend(group);tot.update(scores)
             row.update(tp=scores["11"],tn=scores["00"],fp=scores["01"],fn=scores["10"],
@@ -124,6 +145,7 @@ out.mkdir(parents=True,exist_ok=False)
 save(out/"setup.json",dict(version=product.name,sha=digest,seed=seed,ids=ids,finalize=finalize,expand=a.expand,settle=a.settle,
     **({"continuous":True} if a.continuous else {}),
     **({"control":True} if a.control else {}),
+    **({"dispatcher":a.dispatcher,"visualClient":visualClient,"visualServer":visualServer,"visualNoise":a.visual_noise} if measureVisual else {}),
     nearOrigin=a.near_origin,
     profiles={k:{x.name:sha(x)for x in v.glob("*.ph")}for k,v in inputs.items()}))
 with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
@@ -150,14 +172,14 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
         save(out/(home.name+"-mods.json"),{f.name:sha(f)for f in mods.glob("*.jar")})
     missing=set(a.import_list.read_text().splitlines()) if a.import_list else set()
     if missing:
-        if not missing<={f.name for f in inputs["poses-v12"].glob("*.ph")}:raise ValueError("Unknown input profile")
+        if not missing<={f.name for f in inputs[generation].glob("*.ph")}:raise ValueError("Unknown input profile")
         (p/"missing").write_text("\n".join(sorted(missing)))
         save(out/"omitted.json",sorted(missing))
     for key,source in inputs.items():
         dst=game/"config/perfecthitbox"/key
         dst.mkdir(parents=True)
         for profile in source.glob("*.ph"):
-            if key!="poses-v12" or profile.name not in missing:shutil.copy(profile,dst)
+            if key!=generation or profile.name not in missing:shutil.copy(profile,dst)
     (p/"ids").write_text("\n".join(ids))
     (game/"server.properties").write_text("server-ip=127.0.0.1\nserver-port=0\n")
     (client/"options.txt").write_text("version:3465\nrenderDistance:4\nmaxFps:60\nfullscreen:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\ntutorialStep:none\nonboardAccessibility:false\nskipMultiplayerWarning:true\n")
@@ -172,6 +194,11 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
         "neoforge.enabledGameTestNamespaces":"phlab"},True)
     clientcmd=launch.command(p,common)
     limit=min(1510,145+len(ids)*5+(120 if missing else 0))
+    if a.dispatcher:clientcmd.insert(1,"-Dlab.dispatcher=true")
+    if measureVisual:clientcmd.insert(1,"-Dlab.visual=true")
+    if a.visual_noise:clientcmd.insert(1,"-Dlab.visualNoise=true")
+    if visualClient:clientcmd.insert(1,"-Dperfecthitbox.visualSync=true")
+    if visualServer:servercmd.insert(1,"-Dperfecthitbox.visualSync=true")
     def server():
         try:hidden(servercmd,game,out/"server.log",seconds=limit+10)
         finally:(p/"stop").touch()
@@ -188,7 +215,7 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
         if missing:
             (out/"imported").mkdir(exist_ok=True)
             for name in missing:
-                file=game/"config/perfecthitbox/poses-v12"/name
+                file=game/"config/perfecthitbox/poses-v13"/name
                 if file.exists():shutil.copy(file,out/"imported")
         for path in p.glob("mesh*.bin"):shutil.copy(path,out/"samples")
         print("Logs and diagnostics",out,flush=True)

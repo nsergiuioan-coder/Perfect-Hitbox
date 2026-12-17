@@ -205,9 +205,46 @@ public final class MotionCurves {
             slots[i][j]=(short)(int)dict.computeIfAbsent(new Key(values),key->dict.size());
         }
         if(dict.size()>MAX_CURVES)return null;
+        byte[] wire=serialize(dict,slots,rotates,start,period,view,ageDriven,schedule,step,shift,mode,false);
+        if(wire.length<=PoseProfile.MAX_BYTES)return wire;
+        // A second layout can retain all corners and time samples. Only try
+        // this near the size limit, before losing precision or dropping faces.
+        if(step!=0 && wire.length<=PoseProfile.MAX_BYTES*3/2){
+            byte[] planar=serialize(dict,slots,rotates,start,period,view,ageDriven,schedule,step,shift,mode,true);
+            if(planar.length<wire.length)wire=planar;
+            if(wire.length<=PoseProfile.MAX_BYTES)return wire;
+        }
+        if(wire.length>PoseProfile.MAX_BYTES*1.1)return null;
+        var deflater=new Deflater(Deflater.BEST_COMPRESSION);
+        var retry=new ByteArrayOutputStream();
+        try(var raw=new InflaterInputStream(new ByteArrayInputStream(wire));
+            var packed=new DeflaterOutputStream(retry,deflater)){
+            raw.transferTo(packed);
+        }finally{deflater.end();}
+        return retry.size()<=PoseProfile.MAX_BYTES?retry.toByteArray():null;
+    }
+
+    // Store small signed differences together in the low byte plane. Preserve
+    // the original 16-bit wrapping for deltas between opposite coordinates.
+    private static void putDelta(byte[] planes,int index,int delta){
+        int d=(short)delta;
+        int v=(d<<1)^(d>>31);
+        planes[index]=(byte)(v>>>8);
+        planes[planes.length/2+index]=(byte)v;
+    }
+    private static int getDelta(byte[] planes,int index){
+        int v=((planes[index]&255)<<8)|(planes[planes.length/2+index]&255);
+        return (v>>>1)^-(v&1);
+    }
+    private static byte[] serialize(LinkedHashMap<Key,Integer> dict,short[][] slots,boolean rotates,
+            int start,int period,boolean view,boolean ageDriven,byte[][] schedule,
+            int step,int shift,int mode,boolean planar)throws IOException{
+        int ticks=step==0?1:1+(TICKS-1)/step;
+        int n=slots[0].length;
         var data=new ByteArrayOutputStream();
         try(var out=new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(data)))){
-            out.writeInt(mode==0?0x50485035:0x50485036);
+            int precision=planar?(mode==2?5:4):mode;
+            out.writeInt(precision==0?0x50485035:0x50485036);
             out.writeBoolean(rotates);
             out.writeBoolean(view && step!=0);
             out.writeShort(n/9);
@@ -217,37 +254,41 @@ public final class MotionCurves {
             boolean age=ageDriven && !view && step!=0;
             boolean useSchedule=schedule!=null && !age && !view && step!=0;
             out.writeByte(age?1:useSchedule?2:0);
-            if(mode!=0)out.writeByte(mode);
+            if(precision!=0)out.writeByte(precision);
             if(useSchedule){
                 for(int gap=2;gap<=12;gap++){
                     if(schedule[gap].length!=(TICKS-1)/gap)throw new IOException("Wrong phase count");
                     out.write(schedule[gap]);
                 }
             }
+            // Group deltas from a single tick, then the nine angle deltas
+            // for each corner coordinate. Both sections have fixed lengths.
+            byte[] planes=planar?new byte[2*dict.size()*ticks]:null;
+            int index=0;
             for(Key key:dict.keySet()){
                 int prev=0;
                 for(int t=0;t<ticks;t++){
                     int value=key.values[t];
-                    out.writeShort(value-prev);
+                    if(planar)putDelta(planes,t*dict.size()+index,value-prev);
+                    else out.writeShort(value-prev);
                     prev=mode==2 && t==0?(value+((1<<shift)>>1))>>shift:value;
                 }
+                index++;
+            }
+            if(planar){
+                out.write(planes);
+                planes=new byte[2*ANGLES*n];
             }
             // Adjacent angle samples often share the whole body. Zeros
             // compress well even when the mesh exceeds the DEFLATE window.
-            for(int i=0;i<ANGLES;i++)for(int j=0;j<n;j++)
-                out.writeShort(slots[i][j]-(i==0?0:slots[i-1][j]));
+            for(int i=0;i<ANGLES;i++)for(int j=0;j<n;j++){
+                int delta=slots[i][j]-(i==0?0:slots[i-1][j]);
+                if(planar)putDelta(planes,j*ANGLES+i,delta);
+                else out.writeShort(delta);
+            }
+            if(planar)out.write(planes);
         }
-        if(data.size()<=PoseProfile.MAX_BYTES)return data.toByteArray();
-        // A slower compression pass is worthwhile only near the wire limit.
-        // It runs on detached samples, never during a combat query.
-        if(data.size()>PoseProfile.MAX_BYTES*1.1)return null;
-        var deflater=new Deflater(Deflater.BEST_COMPRESSION);
-        var retry=new ByteArrayOutputStream();
-        try(var raw=new InflaterInputStream(new ByteArrayInputStream(data.toByteArray()));
-            var packed=new DeflaterOutputStream(retry,deflater)){
-            raw.transferTo(packed);
-        }finally{deflater.end();}
-        return retry.size()<=PoseProfile.MAX_BYTES?retry.toByteArray():null;
+        return data.toByteArray();
     }
     static MotionCurves read(DataInputStream in,int n,int format) throws IOException {
         boolean compact=format>=0x50485035;
@@ -257,6 +298,11 @@ public final class MotionCurves {
         int mode=compact?in.readUnsignedByte():start==12 && period==0?1:0;
         if(mode>2 || (compact && mode!=0 && step==0))throw new IOException("Invalid clock mode");
         int precision=format==0x50485036?in.readUnsignedByte():0;
+        boolean planar=precision==4 || precision==5;
+        if(planar){
+            if(step==0)throw new IOException("Missing planar timeline");
+            precision=precision==5?2:0;
+        }
         if(precision>3 || (precision==1 || precision==3) && (step!=0 || shift!=0) || precision==2 && (step==0 || shift==0))
             throw new IOException("Invalid precision mode");
         byte[][] schedule=null;
@@ -273,6 +319,11 @@ public final class MotionCurves {
         if(format==SharedMotion.FORMAT)
             return SharedMotion.read(in,n,step,start,period,size,shift,mode==1,schedule);
         int count=step==0?1:1+(TICKS-1)/step;
+        byte[] planes=null;
+        if(planar){
+            planes=new byte[2*count*size];
+            in.readFully(planes);
+        }
         short[][] paths=new short[count][size];
         int bound=0;
         int[] fixed=precision==3?new int[size]:null;
@@ -286,7 +337,7 @@ public final class MotionCurves {
             }
             int value=0;
             for(int t=0;t<count;t++){
-                value=(short)(value+in.readShort());
+                value=(short)(value+(planar?getDelta(planes,t*size+j):in.readShort()));
                 boolean anchor=precision==2 && t==0;
                 int scaled=anchor?value:value<<shift;
                 if(anchor)value=(value+((1<<shift)>>1))>>shift;
@@ -296,8 +347,13 @@ public final class MotionCurves {
             }
         }
         var slots=new short[ANGLES][9*n];
+        if(planar){
+            planes=new byte[2*ANGLES*9*n];
+            in.readFully(planes);
+        }
         for(int i=0;i<ANGLES;i++)for(int j=0;j<slots[i].length;j++){
-            int id=compact && i>0?slots[i-1][j]+in.readShort():in.readUnsignedShort();
+            int id=planar?(i>0?slots[i-1][j]:0)+getDelta(planes,j*ANGLES+i):
+                compact && i>0?slots[i-1][j]+in.readShort():in.readUnsignedShort();
             if(id<0 || id>=size)throw new IOException("Invalid trajectory index");
             slots[i][j]=(short)id;
         }

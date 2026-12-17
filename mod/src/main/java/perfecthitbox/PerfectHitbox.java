@@ -20,6 +20,7 @@ public final class PerfectHitbox {
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.register(Variants.class);
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.register(Transitions.class);
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.register(Melee.class);
+        if(VisualSync.ENABLED)net.neoforged.neoforge.common.NeoForge.EVENT_BUS.register(VisualSync.class);
         Melee.profileCount();
     }
     private static void network(RegisterPayloadHandlersEvent event) {

@@ -13,6 +13,8 @@ public final class PoseProfile {
     private final double extent;
     private final boolean rotates,view,initialAngles;
     private final int scaleField;
+    private static final int VISUAL_HEADER=0x50485631;
+    private final java.util.BitSet unstable;
     private static final int SCALE_HEADER=0x50485331;
     private static final int INITIAL_HEADER=0x50485231; // PHR1
     private static final int ID_HEADER=0x50484931, ID_BYTES=13;
@@ -28,9 +30,10 @@ public final class PoseProfile {
         this(curves,rotates,view,scaleField,null);
     }
     private PoseProfile(MotionCurves curves,boolean rotates,boolean view,int scaleField,BodyRotation body) {
-        this(curves,rotates,view,scaleField,body,null,false,null);
+        this(curves,rotates,view,scaleField,body,null,false,null,null);
     }
-    private PoseProfile(MotionCurves curves,boolean rotates,boolean view,int scaleField,BodyRotation body,IdMotion idMotion,boolean initialAngles,LocalYaw localYaw) {
+    private PoseProfile(MotionCurves curves,boolean rotates,boolean view,int scaleField,BodyRotation body,IdMotion idMotion,boolean initialAngles,LocalYaw localYaw,java.util.BitSet unstable) {
+        this.unstable=unstable;
         this.localYaw=localYaw;
         this.initialAngles=initialAngles;
         this.idMotion=idMotion;
@@ -60,7 +63,7 @@ public final class PoseProfile {
      * from the authoritative entity at the time of each collision query. */
     public static byte[] scaled(byte[] encoded,int field) throws IOException {
         var base=read(encoded);
-        if(field<0 || field>254 || encoded.length>MAX_BYTES-5 || base.scaleField()!=-1 || base.idMotion!=null || base.localYaw!=null || base.initialAngles)
+        if(field<0 || field>254 || encoded.length>MAX_BYTES-5 || base.unstable!=null || base.scaleField()!=-1 || base.idMotion!=null || base.localYaw!=null || base.initialAngles)
             throw new IOException("Invalid scale binding");
         return java.nio.ByteBuffer.allocate(encoded.length+5).putInt(SCALE_HEADER)
             .put((byte)field).put(encoded).array();
@@ -79,9 +82,28 @@ public final class PoseProfile {
     public static byte[] withIdMotion(byte[] data,IdMotion motion)throws IOException{
         if(motion==null || data.length>MAX_BYTES-ID_BYTES)throw new IOException("Invalid ID motion payload");
         var base=read(data);
-        if(!base.followsAge() || base.scaleField>=0 || base.idMotion!=null || base.localYaw!=null)throw new IOException("Invalid ID motion base");
+        if(base.unstable!=null || !base.followsAge() || base.scaleField>=0 || base.idMotion!=null || base.localYaw!=null)throw new IOException("Invalid ID motion base");
         return java.nio.ByteBuffer.allocate(data.length+ID_BYTES).putInt(ID_HEADER)
             .putDouble(motion.period()).put((byte)motion.stride()).put(data).array();
+    }
+    public boolean visualCandidate(){return unstable!=null;}
+
+    // Independently spawned instances at the same age and angles. A bit
+    // describes an ordered triangle corner, never a texture or a bone ID.
+    public static byte[] markUnstable(byte[] data,short[][] probes)throws IOException{
+        var profile=read(data);
+        if(profile.unstable!=null || profile.transitionCurves()==null || probes.length<2)return data;
+        int n=profile.indices.length;
+        var bits=new java.util.BitSet(n);
+        short[] first=probes[0];
+        for(short[] probe:probes){
+            if(probe==null || probe.length!=3*n)return data;
+            for(int i=0;i<probe.length;i++)if(Math.abs(probe[i]-first[i])>12)bits.set(i/3);
+        }
+        byte[] mask=bits.toByteArray();
+        if(mask.length==0 || bits.cardinality()>n/2 || data.length+6+mask.length>MAX_BYTES)return data;
+        return java.nio.ByteBuffer.allocate(data.length+6+mask.length).putInt(VISUAL_HEADER)
+                .putShort((short)mask.length).put(mask).put(data).array();
     }
     public static PoseProfile read(byte[] data) throws IOException {
         if(data.length>MAX_BYTES)throw new IOException("Payload size");
@@ -100,6 +122,14 @@ public final class PoseProfile {
             if(field==255)throw new IOException("Reserved scale field");
             offset=5;
         }
+        java.util.BitSet unstable=null;
+        if(data.length>=6 && java.nio.ByteBuffer.wrap(data).getInt()==VISUAL_HEADER){
+            int size=Short.toUnsignedInt(java.nio.ByteBuffer.wrap(data).getShort(4));
+            if(size==0 || size>MAX_FACES*3/8 || 6+size>=data.length || data[5+size]==0)
+                throw new IOException("Invalid visual mask");
+            offset=6+size;
+            unstable=java.util.BitSet.valueOf(java.util.Arrays.copyOfRange(data,6,offset));
+        }
         int yawLength=0;
         if(data.length>=6 && java.nio.ByteBuffer.wrap(data).getInt()==LocalYaw.MAGIC){
             yawLength=Short.toUnsignedInt(java.nio.ByteBuffer.wrap(data).getShort(4));
@@ -109,7 +139,7 @@ public final class PoseProfile {
         var source=new ByteArrayInputStream(data,offset,data.length-offset);
         try(var in=new DataInputStream(new BufferedInputStream(new InflaterInputStream(source)))){
             int format=in.readInt();
-            if(format==BodyRotation.FORMAT && motion==null && !initial && yawLength==0)return new PoseProfile(null,true,false,field,BodyRotation.read(in));
+            if(format==BodyRotation.FORMAT && unstable==null && motion==null && !initial && yawLength==0)return new PoseProfile(null,true,false,field,BodyRotation.read(in));
             if(format<0x50485034 || format>SharedMotion.FORMAT)throw new IOException("Unknown pose format");
             boolean rotates=in.readBoolean();
             boolean view=in.readBoolean();
@@ -122,7 +152,9 @@ public final class PoseProfile {
             if(initial && (!rotates || view || curves.step!=0))throw new IOException("Invalid initial angle base");
             if(yawLength!=0 && (!rotates || view || curves.step==0))throw new IOException("Invalid articulated rotation");
             LocalYaw yaw=yawLength==0?null:LocalYaw.read(data,yawLength,n);
-            return new PoseProfile(curves,rotates,view,field,null,motion,initial,yaw);
+            if(unstable!=null && (!rotates || view || curves.step==0 || !curves.ageDriven ||
+                    unstable.length()>n*3 || unstable.cardinality()>n*3/2))throw new IOException("Invalid visual base");
+            return new PoseProfile(curves,rotates,view,field,null,motion,initial,yaw,unstable);
         }
     }
     public int cost(){return body==null?curves.cost()+(localYaw==null?0:localYaw.cost()):body.cost();}
@@ -172,14 +204,9 @@ public final class PoseProfile {
             }
             return Direct.first(local,cached.mesh,MISS).map(Hit::distance).orElse(MISS);
         }
-        double t=idMotion==null?curves.phase(elapsed,firstUpdate):idMotion.phase(entityId,elapsed);
-        Sample cached=previous;
-        if(!view && cached!=null && cached.time==t && cached.head==head && cached.pitch==pitch &&
-                (localYaw==null || cached.yaw==yaw))
-            return Direct.first(local,cached.mesh,MISS).map(Hit::distance).orElse(MISS);
         int size=curves.slots[0].length;
-        double[] xyz=new double[size];
         if(view) {
+            double[] xyz=new double[size];
             double u=(Math.atan2(o.x(),o.z())/(2*Math.PI)+.5)*(curves.count-1);
             double v=4+Math.atan2(o.y()*height,Math.hypot(o.x(),o.z())*width)*8/Math.PI;
             int x=Math.clamp((int)u,0,curves.count-2),y=Math.clamp((int)v,0,7);
@@ -190,6 +217,27 @@ public final class PoseProfile {
             }
             return Direct.first(local,new Surface(xyz,indices),MISS).map(Hit::distance).orElse(MISS);
         }
+        Surface mesh=sample(head,pitch,yaw,c,s,elapsed,firstUpdate,entityId);
+        return mesh==null?MISS:Direct.first(local,mesh,MISS).map(Hit::distance).orElse(MISS);
+    }
+
+    /** Fit only during registration. Never mutate the local renderer model. */
+    public VisualAlignment align(Surface local,double width,double height,double head,double pitch,int elapsed) {
+        if(unstable==null || !(width>0 && height>0 && Double.isFinite(width+height+head+pitch)) || elapsed<0)return null;
+        var mesh=sample(head,pitch,0,1,0,elapsed,1,0);
+        if(mesh==null)return null;
+        var xyz=mesh.xyz().clone();
+        for(int i=0;i<xyz.length;i++)xyz[i]*=i%3==1?height:width;
+        return VisualAlignment.masked(local,new Surface(xyz,indices),unstable);
+    }
+    private Surface sample(double head,double pitch,double yaw,double c,double s,int elapsed,int firstUpdate,int entityId){
+        double t=idMotion==null?curves.phase(elapsed,firstUpdate):idMotion.phase(entityId,elapsed);
+        Sample cached=previous;
+        if(cached!=null && cached.time==t && cached.head==head && cached.pitch==pitch &&
+                (localYaw==null || cached.yaw==yaw))
+            return cached.mesh;
+        int size=curves.slots[0].length;
+        double[] xyz=new double[size];
         double[] hx=weights(head,45),vy=weights(pitch,35);
         int stride=Math.max(1,curves.step);
         int frame=(int)t/stride;
@@ -198,7 +246,7 @@ public final class PoseProfile {
         int nextIndex=frame+1;
         if(fraction>0 && nextIndex==curves.paths.length){
             // A fractional period may wrap between the last sample and zero.
-            if(idMotion==null)return MISS;
+            if(idMotion==null)return null;
             fraction=(t-frame*stride)/(idMotion.period()-frame*stride);
             nextIndex=0;
         }
@@ -218,10 +266,10 @@ public final class PoseProfile {
         }
         if(localYaw!=null){
             localYaw.apply(xyz,c,s);
-            for(double value:xyz)if(Math.abs(value)>8)return MISS;
+            for(double value:xyz)if(Math.abs(value)>8)return null;
         }
         Surface surface=new Surface(xyz,indices);
         previous=new Sample(head,pitch,t,yaw,surface);
-        return Direct.first(local,surface,MISS).map(Hit::distance).orElse(MISS);
+        return surface;
     }
 }

@@ -292,7 +292,7 @@ public class SyncedServer extends SyncGrid {
                 if(state==-1){
                     boolean ready=true;
                     for(String file:Files.readAllLines(dir.resolve("missing"))){
-                        if(!Files.isRegularFile(Path.of("config/perfecthitbox/poses-v12",file)))ready=false;
+                        if(!Files.isRegularFile(Path.of("config/perfecthitbox/poses-v13",file)))ready=false;
                     }
                     if(!ready && h.getTick()<due)return;
                     server.getPlayerList().getOps().remove(player.getGameProfile());

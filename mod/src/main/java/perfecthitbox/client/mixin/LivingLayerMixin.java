@@ -16,6 +16,7 @@ abstract class LivingLayerMixin {
     @ModifyArg(method = "render", index=1, at = @At(value = "INVOKE", target =
         "Lnet/minecraft/client/renderer/entity/layers/RenderLayer;render(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/world/entity/Entity;FFFFFF)V"))
     private MultiBufferSource perfecthitbox$layer(MultiBufferSource buffers,@Local RenderLayer<?, ?> layer) {
+        if (buffers instanceof perfecthitbox.client.AlignedBuffer aligned) return aligned.layer(layer);
         if (buffers instanceof Capture capture) return capture.layer(layer);
         if (buffers instanceof perfecthitbox.client.DebugMesh debug) return debug.layer(layer);
         if (buffers instanceof ClickGeometry click) return click.layer(layer);

@@ -1,0 +1,235 @@
+package perfecthitbox.client;
+
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
+import java.util.Objects;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Mob;
+import org.joml.Matrix4f;
+import perfecthitbox.PoseProfile;
+import perfecthitbox.RenderPass;
+import perfecthitbox.Surface;
+import perfecthitbox.Vec;
+import perfecthitbox.VisualAlignment;
+
+/** One buffered body pass. No vertex is forwarded until all adjusted
+ * coordinates and normals are known to be valid. Other passes use the
+ * renderer's original buffers, including any diagnostic wrappers. */
+public final class AlignedBuffer implements MultiBufferSource {
+    private final MultiBufferSource delegate;
+    private final VisualSession session;
+    private final float partial,ox,oy,oz;
+    private final double yaw,c,s;
+    private Pass pass;
+    private RenderType selected;
+    private boolean closed;
+
+    public AlignedBuffer(MultiBufferSource delegate,Mob mob,float partial,Matrix4f pose,VisualSession session){
+        this.delegate=delegate;
+        this.session=session;
+        this.partial=partial;
+        ox=pose.m30();oy=pose.m31();oz=pose.m32();
+        yaw=Mth.rotLerp(partial,mob.yBodyRotO,mob.yBodyRot);
+        c=Math.cos(Math.toRadians(yaw));
+        s=Math.sin(Math.toRadians(yaw));
+        closed=session==null || !Double.isFinite(c+s+ox+oy+oz) || !(partial>=0 && partial<=1);
+    }
+
+    @Override public VertexConsumer getBuffer(RenderType type){
+        if(pass!=null && type==selected)return pass;
+        if(pass!=null)finish();
+        var original=delegate.getBuffer(type);
+        if(closed || type.mode()!=VertexFormat.Mode.QUADS || type.format()!=DefaultVertexFormat.NEW_ENTITY ||
+            RenderPass.classify(type.name,RenderPass.BODY)!=RenderPass.BODY)return original;
+        selected=type;
+        return pass=new Pass(original);
+    }
+
+    public MultiBufferSource layer(RenderLayer<?,?> layer){
+        if(pass!=null)finish();
+        if(delegate instanceof ClickGeometry click)return click.layer(layer);
+        if(delegate instanceof Capture capture)return capture.layer(layer);
+        if(delegate instanceof DebugMesh debug)return debug.layer(layer);
+        return delegate;
+    }
+
+    public void finish(){
+        closed=true;
+        var pending=pass;
+        pass=null;
+        if(pending!=null)pending.flush(true);
+    }
+
+    // Only primitive storage is recycled. A nested render gets its own array.
+    private static final int CAP=2*PoseProfile.MAX_FACES;
+    private static final int STRIDE=18,FLAGS=16,ORDER=17,ALL=31,PACKED=-1;
+    private static final ThreadLocal<int[]> SPARE=new ThreadLocal<>();
+
+    private final class Pass implements VertexConsumer {
+        private final VertexConsumer out;
+        private int[] data;
+        private int count;
+
+        Pass(VertexConsumer out){
+            this.out=out;
+            data=SPARE.get();
+            if(data==null)data=new int[CAP*STRIDE];
+            else SPARE.remove();
+        }
+
+        private int begin(float x,float y,float z){
+            if(data==null)return -1;
+            if(count==CAP){flush(false);return -1;}
+            int i=count++*STRIDE;
+            put(i,x);put(i+1,y);put(i+2,z);
+            data[i+FLAGS]=data[i+ORDER]=0;
+            return i;
+        }
+        private void put(int i,float v){data[i]=Float.floatToRawIntBits(v);}
+        private float get(int i){return Float.intBitsToFloat(data[i]);}
+
+        @Override public VertexConsumer addVertex(float x,float y,float z){
+            if(begin(x,y,z)<0)out.addVertex(x,y,z);
+            return this;
+        }
+        @Override public void addVertex(float x,float y,float z,int color,float u,float v,
+                                       int overlay,int light,float nx,float ny,float nz){
+            int i=begin(x,y,z);
+            if(i<0){out.addVertex(x,y,z,color,u,v,overlay,light,nx,ny,nz);return;}
+            put(i+3,nx);put(i+4,ny);put(i+5,nz);
+            put(i+6,u);put(i+7,v);
+            data[i+8]=color;data[i+12]=overlay;data[i+14]=light;
+            data[i+FLAGS]=PACKED;
+        }
+
+        // Preserve the exact order of chained attribute writes on replay.
+        private int attribute(int opcode){
+            if(data==null)return -1;
+            int i=(count-1)*STRIDE,bit=1<<(opcode-1);
+            if(i<0 || (data[i+FLAGS]&bit)!=0){flush(false);return -1;}
+            data[i+FLAGS]|=bit;
+            int order=data[i+ORDER];
+            data[i+ORDER]=order | (opcode<<(3*(Integer.bitCount(data[i+FLAGS])-1)));
+            return i;
+        }
+        @Override public VertexConsumer setColor(int r,int g,int b,int a){
+            int i=attribute(1);
+            if(i<0)out.setColor(r,g,b,a);
+            else{data[i+8]=r;data[i+9]=g;data[i+10]=b;data[i+11]=a;}
+            return this;
+        }
+        @Override public VertexConsumer setUv(float u,float v){
+            int i=attribute(2);
+            if(i<0)out.setUv(u,v);
+            else{put(i+6,u);put(i+7,v);}
+            return this;
+        }
+        @Override public VertexConsumer setUv1(int u,int v){
+            int i=attribute(3);
+            if(i<0)out.setUv1(u,v);
+            else{data[i+12]=u;data[i+13]=v;}
+            return this;
+        }
+        @Override public VertexConsumer setUv2(int u,int v){
+            int i=attribute(4);
+            if(i<0)out.setUv2(u,v);
+            else{data[i+14]=u;data[i+15]=v;}
+            return this;
+        }
+        @Override public VertexConsumer setNormal(float x,float y,float z){
+            int i=attribute(5);
+            if(i<0)out.setNormal(x,y,z);
+            else{put(i+3,x);put(i+4,y);put(i+5,z);}
+            return this;
+        }
+        @Override public VertexConsumer misc(VertexFormatElement element,int... values){
+            flush(false);
+            out.misc(element,values);
+            return this;
+        }
+
+        private float[] adjusted(){
+            if(count==0 || count%4!=0)return null;
+            var xyz=new double[count*3];
+            var indices=new int[count/4*6];
+            for(int j=0;j<count;j++){
+                int i=j*STRIDE,flags=data[i+FLAGS];
+                if(flags!=PACKED && flags!=ALL && !(flags==0 && delegate instanceof ClickGeometry))return null;
+                double x=(double)get(i)-ox,y=(double)get(i+1)-oy,z=(double)get(i+2)-oz;
+                if(!Double.isFinite(x+y+z))return null;
+                xyz[3*j]=c*x+s*z;xyz[3*j+1]=y;xyz[3*j+2]=c*z-s*x;
+                if((j&3)==0){
+                    int q=j/4*6;
+                    indices[q]=indices[q+3]=j;
+                    indices[q+1]=j+1;
+                    indices[q+2]=indices[q+4]=j+2;
+                    indices[q+5]=j+3;
+                }
+            }
+            VisualAlignment.Frame frame=session.frame(new Surface(xyz,indices),yaw,partial);
+            if(frame==null)return null;
+            float[] result=null;
+            for(int j=0;j<count;j++){
+                int q=j/4*6,k=j&3;
+                var correction=frame.transform(q+(k==3?5:k));
+                if(k==0 && !Objects.equals(correction,frame.transform(q+3)) ||
+                   k==2 && !Objects.equals(correction,frame.transform(q+4)))return null;
+                if(correction==null)continue;
+                if(result==null)result=new float[count*6];
+                int i=j*STRIDE,a=j*6;
+                var v=correction.point(new Vec(xyz[3*j],xyz[3*j+1],xyz[3*j+2]));
+                result[a]=(float)(ox+c*v.x()-s*v.z());
+                result[a+1]=(float)(oy+v.y());
+                result[a+2]=(float)(oz+s*v.x()+c*v.z());
+                if(data[i+FLAGS]!=0){
+                    double x=get(i+3),y=get(i+4),z=get(i+5);
+                    var n=correction.normal(new Vec(c*x+s*z,y,c*z-s*x));
+                    result[a+3]=(float)(c*n.x()-s*n.z());
+                    result[a+4]=(float)n.y();
+                    result[a+5]=(float)(s*n.x()+c*n.z());
+                }
+                for(int l=0;l<6;l++)if(!Float.isFinite(result[a+l]))return null;
+            }
+            if(result!=null){
+                // Identity slots keep the renderer's original float bits.
+                for(int j=0;j<count;j++)if(frame.transform(j/4*6+((j&3)==3?5:j&3))==null)
+                    for(int l=0;l<6;l++)result[j*6+l]=get(j*STRIDE+l);
+            }
+            return result;
+        }
+
+        private void flush(boolean align){
+            if(data==null)return;
+            float[] result=null;
+            if(align)try{result=adjusted();}
+            catch(RuntimeException | LinkageError unsupported){/* Restore unmodified positions. */}
+            try{
+                for(int j=0;j<count;j++){
+                    int i=j*STRIDE;
+                    if(result!=null)for(int l=0;l<6;l++)put(i+l,result[j*6+l]);
+                    if(data[i+FLAGS]==PACKED){
+                        out.addVertex(get(i),get(i+1),get(i+2),data[i+8],get(i+6),get(i+7),
+                            data[i+12],data[i+14],get(i+3),get(i+4),get(i+5));
+                        continue;
+                    }
+                    out.addVertex(get(i),get(i+1),get(i+2));
+                    for(int order=data[i+ORDER];order!=0;order>>>=3)switch(order&7){
+                        case 1->out.setColor(data[i+8],data[i+9],data[i+10],data[i+11]);
+                        case 2->out.setUv(get(i+6),get(i+7));
+                        case 3->out.setUv1(data[i+12],data[i+13]);
+                        case 4->out.setUv2(data[i+14],data[i+15]);
+                        case 5->out.setNormal(get(i+3),get(i+4),get(i+5));
+                    }
+                }
+            }finally{
+                if(SPARE.get()==null)SPARE.set(data);
+                data=null;
+            }
+        }
+    }
+}

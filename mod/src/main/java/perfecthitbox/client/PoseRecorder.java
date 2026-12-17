@@ -404,6 +404,9 @@ final class PoseRecorder {
         }
         if(retention!=null && retention.confirmed() && data.length<=PoseProfile.MAX_BYTES-4)
             return PoseProfile.withInitialAngles(data);
+        if(idSamples!=null && ageDriven && rotates && !view && !rigid && !clip && budget==null &&
+                localYaw==null && scaleField<0 && state==PoseBundle.NONE)
+            return PoseProfile.markUnstable(data,idSamples);
         return scaleField<0?data:PoseProfile.scaled(data,scaleField);
     }
     private byte[] geometry() throws IOException {

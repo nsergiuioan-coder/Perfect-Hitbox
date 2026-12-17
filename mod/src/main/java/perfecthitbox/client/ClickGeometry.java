@@ -39,10 +39,14 @@ public final class ClickGeometry implements MultiBufferSource {
     }
 
     static Surface captureProfile(Minecraft mc,Mob mob) {
-        return captureProfile(mc,mob,false);
+        return captureProfile(mc,mob,false,VisualSession.forMob(mob));
     }
 
     static Surface captureProfile(Minecraft mc,Mob mob,boolean preserveSlots) {
+        return captureProfile(mc,mob,preserveSlots,null);
+    }
+
+    private static Surface captureProfile(Minecraft mc,Mob mob,boolean preserveSlots,VisualSession session) {
         if(sampling || !mc.isSameThread())throw new IllegalStateException("Renderer unavailable");
         sampling=true;
         try {
@@ -54,7 +58,9 @@ public final class ClickGeometry implements MultiBufferSource {
             var buffers=new ClickGeometry(new Ray(new Vec(0,0,0),new Vec(0,0,1),1),1,0,0,0);
             buffers.export=new Assembler.Batch(null,preserveSlots);
             buffers.begin(mc);
-            renderer.render(mob,mob.getYRot(),1,stack,buffers,dispatcher.getPackedLightCoords(mob,1));
+            var aligned=session==null?null:new AlignedBuffer(buffers,mob,1,stack.last().pose(),session);
+            renderer.render(mob,mob.getYRot(),1,stack,aligned==null?buffers:aligned,dispatcher.getPackedLightCoords(mob,1));
+            if(aligned!=null)aligned.finish();
             if(!stack.clear() || buffers.unsupported)throw new IllegalArgumentException("Unsupported model pass");
             if(buffers.invalid)throw new InvalidMesh();
             return buffers.export.finish();
@@ -95,9 +101,12 @@ public final class ClickGeometry implements MultiBufferSource {
             var m=stack.last().pose();
             var buffers=new ClickGeometry(ray,wall,m.m30(),m.m31(),m.m32(),mc.getSingleplayerServer()!=null);
             buffers.begin(mc);
+            var session=VisualSession.forMob(mob);
             // Use the renderer itself, excluding dispatcher shadows, debug boxes
             // and fire. Never publish this temporary pass as a displayed pose.
-            renderer.render(mob,mob.getYRot(),1,stack,buffers,dispatcher.getPackedLightCoords(mob,1));
+            var aligned=session==null?null:new AlignedBuffer(buffers,mob,1,stack.last().pose(),session);
+            renderer.render(mob,mob.getYRot(),1,stack,aligned==null?buffers:aligned,dispatcher.getPackedLightCoords(mob,1));
+            if(aligned!=null)aligned.finish();
             Hit hit=buffers.stream.hit();
             if (!stack.clear() || buffers.unsupported || buffers.stream.faces()==0)
                 return new AttackPick.Entry(id,AttackPick.Source.UNAVAILABLE,null);

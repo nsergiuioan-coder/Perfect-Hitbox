@@ -13,6 +13,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import perfecthitbox.client.AlignedBuffer;
+import perfecthitbox.client.VisualSession;
 import perfecthitbox.client.Capture;
 import perfecthitbox.client.ClickGeometry;
 import perfecthitbox.client.DebugMesh;
@@ -21,7 +23,7 @@ import perfecthitbox.client.ShadowPick;
 @Mixin(EntityRenderDispatcher.class)
 abstract class EntityRenderMixin {
     @Inject(method = "onResourceManagerReload", at = @At("HEAD"))
-    private void perfecthitbox$invalidate(CallbackInfo info) { ShadowPick.reload(); }
+    private void perfecthitbox$invalidate(CallbackInfo info) { ShadowPick.reload(); VisualSession.reload(); }
 
     private static final String PH_RENDER =
         "Lnet/minecraft/client/renderer/entity/EntityRenderer;render(Lnet/minecraft/world/entity/Entity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V";
@@ -32,6 +34,21 @@ abstract class EntityRenderMixin {
             @Local(argsOnly=true) PoseStack stack,@Local EntityRenderer<?> renderer,
             @Share("after") LocalRef<Runnable> after) {
         if(ClickGeometry.sampling())return ClickGeometry.discard();
+        var session=VisualSession.forMob(entity);
+        MultiBufferSource target=perfecthitbox$target(buffers,entity,partial,stack,renderer,after,session==null);
+        if(session==null)return target;
+        var aligned=new AlignedBuffer(target,(net.minecraft.world.entity.Mob)entity,partial,stack.last().pose(),session);
+        var publish=after.get();
+        after.set(()->{
+            aligned.finish();
+            if(publish!=null)publish.run();
+        });
+        return aligned;
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private static MultiBufferSource perfecthitbox$target(MultiBufferSource buffers,Entity entity,float partial,
+            PoseStack stack,EntityRenderer<?> renderer,LocalRef<Runnable> after,boolean allowPrepared){
         if(DebugMesh.enabled()){
             var debug=DebugMesh.open(entity,buffers,stack.last().pose());
             if(debug!=null){
@@ -42,7 +59,7 @@ abstract class EntityRenderMixin {
         if(!Capture.tracking())return buffers;
         Capture capture = Capture.begin(entity.getUUID(), Capture.frame());
         capture.attach(buffers, stack);
-        var pose = capture.prepare(renderer,entity,partial,stack.last().pose());
+        var pose = allowPrepared?capture.prepare(renderer,entity,partial,stack.last().pose()):null;
         after.set(()->{
             if(pose==null)capture.publish(partial);
             else capture.publishPrepared(partial,pose);

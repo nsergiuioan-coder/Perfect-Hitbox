@@ -68,6 +68,7 @@ public final class AutoPose {
         return !queue.isEmpty() || current!=null || packed!=null || variantJob!=null || !variants.isEmpty();
     }
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event){
+        VisualSession.clear();
         reset();
     }
     private static void clearRecording(){

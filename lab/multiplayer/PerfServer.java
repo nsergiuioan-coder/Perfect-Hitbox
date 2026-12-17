@@ -76,6 +76,7 @@ public class PerfServer {
         Files.move(dir.resolve(name+".tmp"),dir.resolve(name));
     }
     private static EntityType<? extends Mob> kind(int i){
+        if(Boolean.getBoolean("lab.guardians"))return EntityType.GUARDIAN;
         return switch(i%4){
             case 0->EntityType.COW;
             case 1->EntityType.PIG;

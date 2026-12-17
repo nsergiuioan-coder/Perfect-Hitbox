@@ -38,11 +38,11 @@ public final class Transitions {
     private record Observation(UUID key,int state,String variant){}
     private record Pending(UUID key,int entity,UUID uuid,int tick,PoseProfile base){}
     public record Request(int entity,UUID uuid,int state) implements CustomPacketPayload {
-        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","observe2"));
+        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","observe3"));
         public Type<Request> type(){return TYPE;}
     }
     public record Reply(int entity,UUID uuid,byte[] data) implements CustomPacketPayload {
-        public static final Type<Reply> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","observed2"));
+        public static final Type<Reply> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","observed3"));
         public Type<Reply> type(){return TYPE;}
     }
     static void register(PayloadRegistrar reg){

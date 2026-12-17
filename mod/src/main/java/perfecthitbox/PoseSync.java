@@ -47,11 +47,11 @@ public final class PoseSync {
         int next;
     }
     public record Request(ResourceLocation id,int ticket) implements CustomPacketPayload {
-        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v7"));
+        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v8"));
         public Type<Request> type(){return TYPE;}
     }
     public record Response(int header,byte[] data) implements CustomPacketPayload {
-        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v7"));
+        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v8"));
         public Type<Response> type(){return TYPE;}
         public static List<Response> parts(Request request,byte[] bytes){
             if(bytes.length==0 || bytes.length>PoseBundle.MAX_BYTES)throw new IllegalArgumentException("Invalid pose size");
@@ -66,6 +66,7 @@ public final class PoseSync {
     }
     public static void register(PayloadRegistrar reg) {
         Variants.register(reg);
+        VisualSync.register(reg);
         StreamCodec<RegistryFriendlyByteBuf,Request> request=StreamCodec.composite(
             ResourceLocation.STREAM_CODEC,Request::id,ByteBufCodecs.VAR_INT,Request::ticket,Request::new);
         StreamCodec<RegistryFriendlyByteBuf,Response> response=StreamCodec.of((buf,msg)->{
@@ -93,12 +94,13 @@ public final class PoseSync {
     }
     private static void clear(){
         sessions.clear();types.clear();poses.clear();legacy.clear();faces=units=0;Variants.clear();
-        Transitions.clear();scaled.clear();
+        Transitions.clear();scaled.clear();VisualSync.clear();
     }
     @SubscribeEvent public static void stop(ServerStoppedEvent event){clear();}
     @SubscribeEvent public static void start(ServerStartedEvent event){
         clear();
-        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v12");
+        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v13");
+        Path lastBundle=directory.resolveSibling("poses-v12");
         Path priorBundle=directory.resolveSibling("poses-v11");
         Path previousGeneration=directory.resolveSibling("poses-v10");
         Path last=directory.resolveSibling("poses-v9");
@@ -117,7 +119,8 @@ public final class PoseSync {
         // Keep a valid older pose available until the first authorized
         // refresh. Give the current generation priority in the memory budget.
         for(var id:types){
-            if(!poses.containsKey(id) && (restore(id,priorBundle.resolve(file(id).getFileName())) ||
+            if(!poses.containsKey(id) && (restore(id,lastBundle.resolve(file(id).getFileName())) ||
+                    restore(id,priorBundle.resolve(file(id).getFileName())) ||
                     restore(id,previousGeneration.resolve(file(id).getFileName())) ||
                     restore(id,last.resolve(file(id).getFileName())) ||
                     restore(id,recent.resolve(file(id).getFileName())) ||
@@ -216,6 +219,7 @@ public final class PoseSync {
         int nextFaces=faces+profile.faces()-(old==null?0:old.faces());
         int nextUnits=units+profile.cost()-(old==null?0:old.cost());
         if(nextFaces>MAX_FACES || nextUnits>24000000)throw new IOException("Automatic profile budget exhausted");
+        VisualSync.installed(id,profile,bytes);
         poses.put(id,profile);faces=nextFaces;units=nextUnits;
         var type=BuiltInRegistries.ENTITY_TYPE.get(id);
         if(profile.base().scaleField()>=0)scaled.put(type,profile.base().scaleField());

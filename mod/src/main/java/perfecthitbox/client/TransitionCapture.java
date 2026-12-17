@@ -107,7 +107,7 @@ public final class TransitionCapture {
         }else if(scale!=mob.getScale() || !Objects.equals(variant,Variants.identity(mob)))return SKIP;
         if(packed!=null)return packed.isDone()?packed.join():null;
         if(mob.tickCount!=nextTick)return SKIP;
-        var mesh=ClickGeometry.captureProfile(mc,mob);
+        var mesh=ClickGeometry.captureProfile(mc,mob,false);
         geometry.add(nextTick,mesh,mob.getBbWidth(),mob.getBbHeight(),mob.yBodyRot);
         // Only pair resting actors. Override the inputs to this one draw,
         // without ever writing the live mob's walk state.
@@ -124,7 +124,7 @@ public final class TransitionCapture {
             try{
                 walking=mob;
                 walkPhase=WalkTransition.STEP*(nextTick-1);
-                geometry.walking(ClickGeometry.captureProfile(mc,mob));
+                geometry.walking(ClickGeometry.captureProfile(mc,mob,false));
             }catch(RuntimeException | LinkageError ignored){
                 probe=false;
             }finally{walking=null;}
