@@ -43,6 +43,7 @@ public final class DebugMesh implements MultiBufferSource,SurfaceSections.Segmen
             && !mc.showOnlyReducedInfo() && mc.getConnection()!=null
             && (mc.hasSingleplayerServer() || mc.getConnection().hasChannel(PerfectHitbox.Combat.TYPE));
     }
+    public static boolean enabled(){return enabled;}
     static void enter(Entity entity){if(enabled){current=entity;ready=null;}}
     static void leave(){current=ready=null;}
     public static DebugMesh open(Entity entity,MultiBufferSource buffers,Matrix4f pose){

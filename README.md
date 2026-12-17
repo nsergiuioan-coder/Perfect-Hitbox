@@ -1,6 +1,16 @@
-# Perfect Hitbox 0.5.19
+# Perfect Hitbox 0.5.20
 
 **Build sperimentale.** Minecraft Java 1.21.1, NeoForge 21.1.268 e Java 21.
+
+## Prestazioni del client nella 0.5.20
+
+Durante il rendering, Perfect Hitbox ora cambia solo il buffer necessario per il modello o lo strato che sta osservando. Minecraft continua a chiamare direttamente i renderer. La mod evita anche di registrare il passaggio di ogni entità quando la diagnostica e F3+B sono disattivati. La selezione al clic e la convalida sul server usano gli stessi calcoli della 0.5.19.
+
+Nel test in singleplayer con 32 mob moddati, la 0.5.20 ha registrato 571,4 FPS contro 595,0 senza Perfect Hitbox. Il calo complessivo è stato del 3,97% contro il 7,88% della 0.5.19, ciascuna versione confrontata con i propri controlli. Le due coppie della 0.5.20, eseguite in ordine inverso, hanno dato cali del 2,94% e del 4,98%. Il server ha convalidato 200 attacchi su 200.
+
+Il test usa 1280×720, grafica veloce, distanza di rendering 6, portata 16, profili precaricati, F3+B e VSync disattivati. Un bersaglio animato riceve quattro attacchi al secondo tra 31 comparse ferme. Il banco annulla il danno dopo la convalida per mantenere la scena invariata. Le misure coprono due sessioni da 25 secondi per condizione e possono variare con hardware e modpack.
+
+Sulla griglia di 168.432 raggi per versione, entrambe le build hanno dato un solo falso positivo sullo stesso punto di Wadjet e zero falsi negativi. I 189 raggi con esito diverso tra le sessioni sono cambiati anche nella rispettiva geometria di riferimento. Sculptor è rimasto fuori dalla griglia per assenza di una misura valida. In gioco, 216 attacchi su 216 inviati nel pack e 100 su 100 sui bersagli vanilla in movimento sono stati confermati in entrambe le versioni.
 
 ## Posa al clic nella 0.5.19
 
@@ -50,7 +60,7 @@ La nuova cache viene generata al primo accesso autorizzato. La cartella preceden
 
 ## Installazione automatica
 
-Mettere una sola copia di `perfecthitbox-0.5.19.jar` nella cartella `mods` del server e del client. Rimuovere la versione precedente e il vecchio componente Midnight. Per la normale generazione non servono file extra, comandi o argomenti JVM.
+Mettere una sola copia di `perfecthitbox-0.5.20.jar` nella cartella `mods` del server e del client. Rimuovere la versione precedente e il vecchio componente Midnight. Per la normale generazione non servono file extra, comandi o argomenti JVM.
 
 - **Giocatore singolo**. Entrare nel mondo. Il client locale prepara i dati mancanti mentre il server integrato continua la partita.
 - **Server dedicato**. Un amministratore fidato con privilegi di livello 4, la stessa versione della mod e i modelli del modpack deve accedere una volta. Il server richiede i profili mancanti e li memorizza in `config/perfecthitbox/poses-v6`. I profili validi in `poses-v5` restano utilizzabili fino al primo aggiornamento autorizzato. Le varianti restano in `poses-v5/variants-v1`. Se l'amministratore si disconnette prima del termine, al prossimo accesso verranno richiesti i tipi mancanti. Il numero di profili riletti è nel log del server alla voce `Perfect Hitbox restored`.

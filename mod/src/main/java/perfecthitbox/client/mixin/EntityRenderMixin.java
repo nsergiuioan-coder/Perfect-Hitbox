@@ -1,7 +1,8 @@
 package perfecthitbox.client.mixin;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -10,6 +11,7 @@ import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import perfecthitbox.client.Capture;
 import perfecthitbox.client.ClickGeometry;
@@ -21,30 +23,37 @@ abstract class EntityRenderMixin {
     @Inject(method = "onResourceManagerReload", at = @At("HEAD"))
     private void perfecthitbox$invalidate(CallbackInfo info) { ShadowPick.reload(); }
 
-    @WrapOperation(method = "render", at = @At(value = "INVOKE", target =
-        "Lnet/minecraft/client/renderer/entity/EntityRenderer;render(Lnet/minecraft/world/entity/Entity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"))
-    private void perfecthitbox$render(EntityRenderer<?> renderer, Entity entity, float yaw,
-            float partial, PoseStack stack, MultiBufferSource buffers, int light, Operation<Void> render) {
-        if (ClickGeometry.sampling()) {
-            render.call(renderer,entity,yaw,partial,stack,ClickGeometry.discard(),light);
-            return;
+    private static final String PH_RENDER =
+        "Lnet/minecraft/client/renderer/entity/EntityRenderer;render(Lnet/minecraft/world/entity/Entity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V";
+
+    @ModifyArg(method="render",index=4,at=@At(value="INVOKE",target=PH_RENDER))
+    private MultiBufferSource perfecthitbox$buffer(MultiBufferSource buffers,
+            @Local(argsOnly=true) Entity entity,@Local(argsOnly=true,ordinal=1) float partial,
+            @Local(argsOnly=true) PoseStack stack,@Local EntityRenderer<?> renderer,
+            @Share("after") LocalRef<Runnable> after) {
+        if(ClickGeometry.sampling())return ClickGeometry.discard();
+        if(DebugMesh.enabled()){
+            var debug=DebugMesh.open(entity,buffers,stack.last().pose());
+            if(debug!=null){
+                after.set(()->debug.finish(entity));
+                return debug;
+            }
         }
-        var debug=DebugMesh.open(entity,buffers,stack.last().pose());
-        if(debug!=null) {
-            render.call(renderer,entity,yaw,partial,stack,debug,light);
-            debug.finish(entity);
-            return;
-        }
-        if(!Capture.tracking()) {
-            render.call(renderer,entity,yaw,partial,stack,buffers,light);
-            return;
-        }
+        if(!Capture.tracking())return buffers;
         Capture capture = Capture.begin(entity.getUUID(), Capture.frame());
         capture.attach(buffers, stack);
         var pose = capture.prepare(renderer,entity,partial,stack.last().pose());
-        render.call(renderer, entity, yaw, partial, stack, pose==null ? capture : buffers, light);
-        if (pose==null) capture.publish(partial);
-        else capture.publishPrepared(partial,pose);
+        after.set(()->{
+            if(pose==null)capture.publish(partial);
+            else capture.publishPrepared(partial,pose);
+        });
+        return pose==null ? capture : buffers;
+    }
+
+    @Inject(method="render",at=@At(value="INVOKE",target=PH_RENDER,shift=At.Shift.AFTER))
+    private void perfecthitbox$after(CallbackInfo info,@Share("after") LocalRef<Runnable> after){
+        Runnable finish=after.get();
+        if(finish!=null)finish.run();
     }
 
     @Inject(method="renderHitbox",at=@At("HEAD"),cancellable=true)
