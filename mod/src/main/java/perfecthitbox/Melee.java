@@ -82,12 +82,28 @@ public final class Melee {
 
     private static final Map<ServerPlayer,Map<Mob,Clock>> clocks=new WeakHashMap<>();
     private static final Map<Mob,Trail> trails=new WeakHashMap<>();
-    private record Phase(WeakReference<MinecraftServer> server,UUID player,UUID target,Vec3 reference,long time) {}
+    private record Pose(LocalFace face,float width,float height,float body,float head,float pitch) {
+        boolean matches(Mob mob){
+            return face!=null && width==mob.getBbWidth() && height==mob.getBbHeight() &&
+                Math.abs(Mth.wrapDegrees(body-mob.yBodyRot))<=2 &&
+                Math.abs(Mth.wrapDegrees(head-mob.yHeadRot))<=2 &&
+                Math.abs(pitch-mob.getXRot())<=2 && face.withinBounds(width,height);
+        }
+    }
+    private record Phase(WeakReference<MinecraftServer> server,UUID player,UUID target,Vec3 reference,int age,Pose pose,long time) {}
+    private record Timing(double delay,Phase stamp) {
+        static final Timing LIVE=new Timing(NO_MATCH,null);
+    }
     private static final AtomicReference<Phase> LOCAL=new AtomicReference<>();
 
     // In-process only. Never accept position, reach, phase or time from a packet.
     public static void localClick(MinecraftServer server,UUID player,UUID target,Vec3 reference){
-        LOCAL.set(new Phase(new WeakReference<>(server),player,target,reference,System.nanoTime()));
+        LOCAL.set(new Phase(new WeakReference<>(server),player,target,reference,0,null,System.nanoTime()));
+    }
+    public static void localClick(MinecraftServer server,UUID player,Mob mob,LocalFace face){
+        if(!mob.level().isClientSide)return;
+        var pose=new Pose(face,mob.getBbWidth(),mob.getBbHeight(),mob.yBodyRot,mob.yHeadRot,mob.getXRot());
+        LOCAL.set(new Phase(new WeakReference<>(server),player,mob.getUUID(),mob.position(),mob.tickCount,pose,System.nanoTime()));
     }
 
     public static void resetTrail(Mob mob){
@@ -95,15 +111,15 @@ public final class Melee {
         if(trail!=null)trail.path.reset();
     }
 
-    private static double clickDelay(ServerPlayer player,Entity requested){
+    private static Timing clickTiming(ServerPlayer player,Entity requested){
         var server=player.serverLevel().getServer();
-        if(!server.isSingleplayerOwner(player.getGameProfile()) || !player.connection.getConnection().isMemoryConnection())return NO_MATCH;
+        if(!server.isSingleplayerOwner(player.getGameProfile()) || !player.connection.getConnection().isMemoryConnection())return Timing.LIVE;
         Phase stamp=LOCAL.getAndSet(null);
         if(stamp==null || stamp.server().get()!=server || !stamp.player().equals(player.getUUID()) ||
-           !stamp.target().equals(requested.getUUID()) || System.nanoTime()-stamp.time()>100_000_000L)return NO_MATCH;
+           !stamp.target().equals(requested.getUUID()) || System.nanoTime()-stamp.time()>100_000_000L)return Timing.LIVE;
         var trail=trails.get(requested);
         var r=stamp.reference();
-        return trail==null?NO_MATCH:trail.path.align(r.x,r.y,r.z);
+        return trail==null?Timing.LIVE:new Timing(trail.path.align(r.x,r.y,r.z),stamp);
     }
     private static final class Trail {
         final TrackedMotion path=new TrackedMotion();
@@ -171,7 +187,7 @@ public final class Melee {
             if(player.connection.getConnection().isMemoryConnection())trails.remove(mob);
         }
     }
-    private static Selection candidate(ServerPlayer player,Entity entity,Vec3 eye,Vec3 direction,Vec3 end,double reach,Vec position) {
+    private static Selection candidate(ServerPlayer player,Entity entity,Vec3 eye,Vec3 direction,Vec3 end,double reach,Vec position,Phase stamp) {
         if(entity instanceof Mob mob) {
             boolean multipart=mob.isMultipartEntity();
             if(multipart && !canTargetBody(mob))return parts(mob,eye,direction,reach);
@@ -193,6 +209,22 @@ public final class Melee {
                 if(profile!=null && profile.moving()){
                     Clock clock=clocks.computeIfAbsent(player,k->new WeakHashMap<>()).computeIfAbsent(mob,k->new Clock(0));
                     elapsed=clock.elapsed(mob.tickCount,profile.followsAge());
+                    // The renderer advances even when no position packet arrives.
+                    // PoseRecorder recorded index zero at client entity tick one.
+                    if(stamp!=null && clock.observing && stamp.age()>0 && !multipart && !mob.isPassenger() &&
+                            Math.abs((long)stamp.age()-(mob.tickCount-clock.tracked))<=3){
+                        if(profile.followsAge())elapsed=stamp.age()-1;
+                        var ref=stamp.reference();
+                        double drift=position==null?ref.distanceToSqr(mob.position()):
+                            ref.distanceToSqr(position.x(),position.y(),position.z());
+                        // Relative render clocks and physical states may be absent from
+                        // the recorded poses. Re-test a single current primitive using
+                        // the authoritative ray. Never choose between two hit results.
+                        if(drift<=1e-6 && stamp.pose()!=null && stamp.pose().matches(mob)){
+                            double exact=stamp.pose().face().distance(ray);
+                            return exact<=reach?new Selection(mob,exact):null;
+                        }
+                    }
                     first=profile.followsAge()?1:clock.first;
                 }
                 double t=profile!=null ? profile.distance(ray,width,height,mob.yBodyRot,head,mob.getXRot(),elapsed,first)
@@ -214,9 +246,10 @@ public final class Melee {
     }
 
     public static Selection nearest(ServerPlayer player) {
-        return nearest(player,NO_MATCH,null);
+        return nearest(player,Timing.LIVE,null);
     }
-    private static Selection nearest(ServerPlayer player,double delay,Entity requested) {
+    private static Selection nearest(ServerPlayer player,Timing timing,Entity requested) {
+        double delay=timing.delay();
         double reach=player.entityInteractionRange();
         if(!Double.isFinite(reach) || reach<=0 || !player.isAlive() || player.isSpectator()
                 || player.isRemoved() || player.isUsingItem())return null;
@@ -233,11 +266,11 @@ public final class Melee {
             if(e==player || e instanceof PartEntity<?> || e.isRemoved() || !e.isAlive() || e.isSpectator()
                     || e.isPassengerOfSameVehicle(player) || e.isInvisibleTo(player)) continue;
             Vec position=delay!=NO_MATCH && e instanceof Mob mob ? estimate(player,mob,delay) : null;
-            Selection s=candidate(player,e,eye,direction,end,reach,position);
+            Selection s=candidate(player,e,eye,direction,end,reach,position,e==requested?timing.stamp():null);
             // A present-day blocker must still be respected. The proposed
             // target gets just one position, never a choice between frames.
             if(position!=null && e!=requested){
-                Selection live=candidate(player,e,eye,direction,end,reach,null);
+                Selection live=candidate(player,e,eye,direction,end,reach,null,null);
                 if(live!=null && (s==null || live.distance()<s.distance()))s=live;
             }
             if(s==null || !(s.distance()<wall))continue;
@@ -255,8 +288,7 @@ public final class Melee {
         int now=player.serverLevel().getServer().getTickCount();
         Integer last=LAST.put(player,now);
         if(last!=null && last==now)return false;
-        double delay=clickDelay(player,requested);
-        Selection result=nearest(player,delay,requested);
+        Selection result=nearest(player,clickTiming(player,requested),requested);
         return result!=null && result.entity()==requested;
     }
 }

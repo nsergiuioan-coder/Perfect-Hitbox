@@ -16,7 +16,9 @@ import perfecthitbox.*;
 public final class AttackPick {
     public enum Source { CLICK, CLICK_VISUAL, DISPLAYED, UNAVAILABLE, INVALID }
     private static final boolean RESAMPLE=Boolean.parseBoolean(System.getProperty("perfecthitbox.resample","true"));
-    public record Entry(UUID entity, Source source, Hit hit) {}
+    public record Entry(UUID entity, Source source, Hit hit,LocalFace face) {
+        public Entry(UUID entity, Source source, Hit hit){this(entity,source,hit,null);}
+    }
     public record Result(long sequence, long displayFrame, Ray ray, double wallDistance,
                          UUID vanillaEntity, List<Entry> entries, long elapsedNs) {
         public Result { entries=List.copyOf(entries); }
@@ -38,6 +40,7 @@ public final class AttackPick {
         var eye=mc.player.getEyePosition(1);
         var look=mc.player.getViewVector(1).normalize();
         Entity selected=null;
+        LocalFace face=null;
         double best=Double.POSITIVE_INFINITY;
         boolean measuredVanilla=false;
         var nativeMob=vanilla instanceof EntityHitResult e?Melee.root(e.getEntity()):null;
@@ -56,10 +59,11 @@ public final class AttackPick {
             }
             best=entry.hit().distance();
             selected=entity;
+            face=entry.face();
         }
         if(selected!=null){
             if(mc.getSingleplayerServer()!=null && selected instanceof Mob mob){
-                Melee.localClick(mc.getSingleplayerServer(),mc.player.getUUID(),mob.getUUID(),mob.position());
+                Melee.localClick(mc.getSingleplayerServer(),mc.player.getUUID(),mob,face);
             }
             return new EntityHitResult(selected,eye.add(look.scale(best)));
         }

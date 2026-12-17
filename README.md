@@ -1,6 +1,12 @@
-# Perfect Hitbox 0.5.17
+# Perfect Hitbox 0.5.19
 
 **Build sperimentale.** Minecraft Java 1.21.1, NeoForge 21.1.268 e Java 21.
+
+## Posa al clic nella 0.5.19
+
+Per il proprietario del server integrato, la mod confronta l'età del mob usata dal renderer con il tempo trascorso da quando il server ha iniziato a seguirlo. Per i profili animati, quando posizione, dimensioni, orientamento e tempi sono compatibili, la mod conserva il triangolo selezionato durante il clic. Il server ripete l'intersezione usando la sua mira e la sua portata, poi controlla pareti e bersagli interposti. La posa resta in memoria per un solo attacco e scade dopo 100 ms. I giocatori remoti e i server dedicati continuano a usare i profili del server.
+
+Su 232 tipi di mob moddati con mira fissa e portata di 12 blocchi, il client ha inviato 216 attacchi. Il server integrato li ha confermati tutti in due esecuzioni. La 0.5.17 ne aveva confermati 205. In 16 casi il client non ha selezionato il bersaglio. Sei attacchi confermati non hanno ridotto la salute, come nella prova senza Perfect Hitbox. Ripetendo il test con il primo tentativo dopo otto tick, le conferme sono salite da 184 a 215 su 215 invii. Queste percentuali misurano l'accordo sugli attacchi inviati nella scena di prova.
 
 ## Attacchi in movimento nella 0.5.17
 
@@ -44,7 +50,7 @@ La nuova cache viene generata al primo accesso autorizzato. La cartella preceden
 
 ## Installazione automatica
 
-Mettere una sola copia di `perfecthitbox-0.5.17.jar` nella cartella `mods` del server e del client. Rimuovere la versione precedente e il vecchio componente Midnight. Per la normale generazione non servono file extra, comandi o argomenti JVM.
+Mettere una sola copia di `perfecthitbox-0.5.19.jar` nella cartella `mods` del server e del client. Rimuovere la versione precedente e il vecchio componente Midnight. Per la normale generazione non servono file extra, comandi o argomenti JVM.
 
 - **Giocatore singolo**. Entrare nel mondo. Il client locale prepara i dati mancanti mentre il server integrato continua la partita.
 - **Server dedicato**. Un amministratore fidato con privilegi di livello 4, la stessa versione della mod e i modelli del modpack deve accedere una volta. Il server richiede i profili mancanti e li memorizza in `config/perfecthitbox/poses-v6`. I profili validi in `poses-v5` restano utilizzabili fino al primo aggiornamento autorizzato. Le varianti restano in `poses-v5/variants-v1`. Se l'amministratore si disconnette prima del termine, al prossimo accesso verranno richiesti i tipi mancanti. Il numero di profili riletti è nel log del server alla voce `Perfect Hitbox restored`.

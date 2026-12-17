@@ -2,7 +2,8 @@ package perfecthitbox;
 
 import java.util.ArrayList;
 
-/** Query emitted primitives immediately. Only one primitive per pass stays live. */
+/** Query emitted primitives immediately. Local clicks can retain the nearest
+ * triangle without storing the model or invoking the renderer a second time. */
 public final class ClickStream {
     private static final int[] TRIANGLES={0,1,2,0,2,3};
     private final Ray ray;
@@ -10,10 +11,24 @@ public final class ClickStream {
     private final ArrayList<Pass> passes=new ArrayList<>();
     private int vertices;
     private boolean invalid;
+    private final boolean retain;
+    private double[] nearest;
+    private double nearestDistance;
+    private int nearestPass;
 
     public ClickStream(Ray ray,double wall) {
+        this(ray,wall,false);
+    }
+
+    public ClickStream(Ray ray,double wall,boolean retain) {
         this.ray=ray;
+        this.retain=retain;
         limit=Direct.exclusiveWallLimit(wall);
+    }
+
+    public LocalFace localFace(double dx,double dy,double dz){
+        if(nearest==null || hit()==null)return null;
+        return new LocalFace(nearest,dx,dy,dz);
     }
 
     public Pass open(Assembler.Mode mode) {
@@ -28,6 +43,7 @@ public final class ClickStream {
 
     public final class Pass {
         private final Surface primitive=new Surface(new double[12],TRIANGLES);
+        private final int order=passes.size();
         private final int width;
         private int count,faces,closest=-1;
         private double best=limit;
@@ -58,6 +74,15 @@ public final class ClickStream {
             if (distance>=0 && distance<=ray.reach() && distance<best) {
                 closest=faces;
                 best=distance;
+                if(retain && (nearest==null || distance<nearestDistance ||
+                        (distance==nearestDistance && order<nearestPass))){
+                    if(nearest==null)nearest=new double[9];
+                    System.arraycopy(p,0,nearest,0,3);
+                    System.arraycopy(p,b,nearest,3,3);
+                    System.arraycopy(p,c,nearest,6,3);
+                    nearestPass=order;
+                    nearestDistance=distance;
+                }
             }
             faces++;
         }

@@ -43,12 +43,16 @@ public final class ClickGeometry implements MultiBufferSource {
     }
 
     private ClickGeometry(Ray ray,double wall,float x,float y,float z) {
+        this(ray,wall,x,y,z,false);
+    }
+
+    private ClickGeometry(Ray ray,double wall,float x,float y,float z,boolean retain) {
         this.x=x;this.y=y;this.z=z;
         var eye=ray.origin();
         // Match the rounded model origin and the inverse dispatch translation
         // used by normal frame capture. No view or projection matrix is needed.
         Vec start=new Vec(eye.x()-(eye.x()+x),eye.y()-(eye.y()+y),eye.z()-(eye.z()+z));
-        stream=new ClickStream(new Ray(start,ray.unitDirection(),ray.reach()),wall);
+        stream=new ClickStream(new Ray(start,ray.unitDirection(),ray.reach()),wall,retain);
     }
 
     public static boolean sampling() { return sampling; }
@@ -67,14 +71,16 @@ public final class ClickGeometry implements MultiBufferSource {
             var stack=new PoseStack();
             stack.translate(mob.getX()-eye.x()+offset.x,mob.getY()-eye.y()+offset.y,mob.getZ()-eye.z()+offset.z);
             var m=stack.last().pose();
-            var buffers=new ClickGeometry(ray,wall,m.m30(),m.m31(),m.m32());
+            var buffers=new ClickGeometry(ray,wall,m.m30(),m.m31(),m.m32(),mc.getSingleplayerServer()!=null);
             // Use the renderer itself, excluding dispatcher shadows, debug boxes
             // and fire. Never publish this temporary pass as a displayed pose.
             renderer.render(mob,mob.getYRot(),1,stack,buffers,dispatcher.getPackedLightCoords(mob,1));
             Hit hit=buffers.stream.hit();
             if (!stack.clear() || buffers.unsupported || buffers.stream.faces()==0)
                 return new AttackPick.Entry(id,AttackPick.Source.UNAVAILABLE,null);
-            return new AttackPick.Entry(id,buffers.visualOnly() ? AttackPick.Source.CLICK_VISUAL : AttackPick.Source.CLICK,hit);
+            LocalFace face=hit==null?null:buffers.stream.localFace(eye.x()+buffers.x-mob.getX(),
+                eye.y()+buffers.y-mob.getY(),eye.z()+buffers.z-mob.getZ());
+            return new AttackPick.Entry(id,buffers.visualOnly() ? AttackPick.Source.CLICK_VISUAL : AttackPick.Source.CLICK,hit,face);
         } finally { sampling=false; }
     }
 
