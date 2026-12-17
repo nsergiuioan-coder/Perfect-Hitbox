@@ -1,6 +1,14 @@
-# Perfect Hitbox 0.5.20
+# Perfect Hitbox 0.6.0-alpha.7
 
 **Build sperimentale.** Minecraft Java 1.21.1, NeoForge 21.1.268 e Java 21.
+
+## Multiplayer su server dedicato
+
+Per provare la compensazione installare la stessa versione su entrambi i lati. Il server ricostruisce il movimento a partire dagli aggiornamenti inviati e da conferme di ricezione. Il client propone il bersaglio con il pacchetto di attacco del gioco. Il server decide quale posa usare e verifica il colpo. L'installazione solo sul server conserva la verifica sulla posizione attuale e perde precisione durante il movimento.
+
+Quando un amministratore di livello 4 con la mod osserva un nuovo mob, il server può richiedere un profilo e salvare una sequenza di movimento nella propria cache. Le sequenze hanno condizioni di utilizzo restrittive. Alcuni mob e stati fisici non sono ancora ricostruiti con precisione sufficiente. La build rimane sperimentale anche con la cache completa.
+
+Leggere [obiettivi e funzionamento](docs/multiplayer.md), [risultati della alpha.7](docs/alpha7.md) e [istruzioni per ripetere le prove](lab/multiplayer/README.md). Le sezioni seguenti documentano le versioni storiche.
 
 ## Prestazioni del client nella 0.5.20
 

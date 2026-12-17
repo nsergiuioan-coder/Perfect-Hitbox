@@ -64,7 +64,7 @@ public final class AttackPick {
         if(selected!=null){
             if(mc.getSingleplayerServer()!=null && selected instanceof Mob mob){
                 Melee.localClick(mc.getSingleplayerServer(),mc.player.getUUID(),mob,face);
-            }
+            }else if(mc.getSingleplayerServer()==null)FrameReceipt.arm();
             return new EntityHitResult(selected,eye.add(look.scale(best)));
         }
         if(!measuredVanilla)return vanilla;

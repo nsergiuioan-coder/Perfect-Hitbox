@@ -1,0 +1,154 @@
+package perfecthitbox;
+
+import com.mojang.logging.LogUtils;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Mob;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+
+/** Optional observations of a real, newly tracked mob. Separate from the
+ * prototype cache. A reply is never applicable to a pending attack. */
+public final class Transitions {
+    private Transitions(){}
+    private static final org.slf4j.Logger LOG=LogUtils.getLogger();
+    private static final int LIMIT=256;
+    private static final Map<UUID,PoseProfile> cache=new HashMap<>();
+    private static final Map<ServerPlayer,Pending> pending=new WeakHashMap<>();
+    private static final Set<String> files=new HashSet<>();
+    private static final Map<Mob,Observation> tracked=new WeakHashMap<>();
+    private static int faces,units;
+    private static Path directory;
+    private record Observation(UUID key,int state,String variant){}
+    private record Pending(UUID key,int entity,UUID uuid,int tick){}
+    public record Request(int entity,UUID uuid,int state) implements CustomPacketPayload {
+        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","observe1"));
+        public Type<Request> type(){return TYPE;}
+    }
+    public record Reply(int entity,UUID uuid,byte[] data) implements CustomPacketPayload {
+        public static final Type<Reply> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","observed1"));
+        public Type<Reply> type(){return TYPE;}
+    }
+    static void register(PayloadRegistrar reg){
+        var uuid=net.minecraft.core.UUIDUtil.STREAM_CODEC;
+        StreamCodec<RegistryFriendlyByteBuf,Request> request=StreamCodec.composite(
+            ByteBufCodecs.VAR_INT,Request::entity,uuid,Request::uuid,ByteBufCodecs.VAR_INT,Request::state,Request::new);
+        StreamCodec<RegistryFriendlyByteBuf,Reply> reply=StreamCodec.composite(
+            ByteBufCodecs.VAR_INT,Reply::entity,uuid,Reply::uuid,ByteBufCodecs.byteArray(PoseProfile.MAX_BYTES),Reply::data,Reply::new);
+        reg.playToClient(Request.TYPE,request,(msg,ctx)->perfecthitbox.client.TransitionCapture.request(msg));
+        reg.playToServer(Reply.TYPE,reply,(msg,ctx)->{
+            if(ctx.player() instanceof ServerPlayer player)accept(player,msg);
+        });
+    }
+
+    public static int state(Mob m){
+        return (m.getPose().ordinal()<<8) | (m.isBaby()?1:0) | (m.isInWater()?2:0) |
+            (m.onGround()?4:0) | (m.isSwimming()?8:0) | (m.isAggressive()?16:0) |
+            (m.isSprinting()?32:0) | (m.isInLava()?64:0) | (m.isPassenger()?128:0);
+    }
+    static void start(Path path){
+        directory=path;
+        if(!Files.isDirectory(path,LinkOption.NOFOLLOW_LINKS))return;
+        try(var list=Files.list(path)){
+            list.map(p->p.getFileName().toString()).filter(n->n.endsWith(".ph")).limit(LIMIT).forEach(files::add);
+        }catch(IOException ex){LOG.warn("Cannot scan transition profiles",ex);}
+    }
+    static void clear(){
+        cache.clear();pending.clear();tracked.clear();files.clear();directory=null;faces=units=0;
+    }
+
+    private static Observation identify(Mob m,int state){
+        String variant=Variants.identity(m);
+        var id=BuiltInRegistries.ENTITY_TYPE.getKey(m.getType());
+        String key=PoseSync.file(id).getFileName()+"|"+state+"|"+variant;
+        return new Observation(UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)),state,variant);
+    }
+    private static PoseProfile decode(byte[] data)throws IOException{
+        var profile=PoseProfile.read(data);
+        if(!profile.followsAge() || cache.size()>=LIMIT ||
+           faces+profile.faces()>64000 || units+profile.cost()>4000000)
+            throw new IOException("Invalid or over-budget transition profile");
+        return profile;
+    }
+    private static void install(UUID key,PoseProfile pose){
+        if(cache.putIfAbsent(key,pose)!=null)return;
+        faces+=pose.faces();units+=pose.cost();
+    }
+
+    @SubscribeEvent public static void track(PlayerEvent.StartTracking event){
+        if(directory==null || !(event.getEntity() instanceof ServerPlayer p) ||
+           !(event.getTarget() instanceof Mob mob) || !RemoteTimingServer.eligible(p) ||
+           mob.isPassenger() || mob.isMultipartEntity())return;
+        var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
+        var base=PoseSync.get(id);
+        if(base==null || !base.moving())return;
+        var obs=identify(mob,state(mob));
+        tracked.put(mob,obs);
+        String file=obs.key()+".ph";
+        if(cache.containsKey(obs.key()))return;
+        if(files.contains(file)){
+            Path path=directory.resolve(file);
+            if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))try(var in=Files.newInputStream(path)){
+                install(obs.key(),decode(in.readNBytes(PoseProfile.MAX_BYTES+1)));
+                return;
+            }catch(IOException ex){LOG.warn("Invalid transition profile {}",file,ex);}
+            files.remove(file);
+        }
+        if(!PoseSync.authorized(p) || files.size()>=LIMIT || !p.connection.hasChannel(Request.TYPE)
+                || !p.connection.hasChannel(Reply.TYPE))return;
+        int now=p.getServer().getTickCount();
+        Pending old=pending.get(p);
+        if(old!=null && now-old.tick()<=100)return;
+        pending.put(p,new Pending(obs.key(),mob.getId(),mob.getUUID(),now));
+        PacketDistributor.sendToPlayer(p,new Request(mob.getId(),mob.getUUID(),obs.state()));
+    }
+    @SubscribeEvent public static void stop(PlayerEvent.StopTracking event){
+        if(event.getEntity() instanceof ServerPlayer p){
+            var job=pending.get(p);
+            if(job!=null && job.uuid().equals(event.getTarget().getUUID()))pending.remove(p);
+        }
+    }
+    private static void accept(ServerPlayer p,Reply msg){
+        if(directory==null || !PoseSync.authorized(p))return;
+        var job=pending.get(p);
+        if(job==null || job.entity()!=msg.entity() || !job.uuid().equals(msg.uuid()))return;
+        pending.remove(p);
+        int age=p.getServer().getTickCount()-job.tick();
+        if(age<MotionCurves.TICKS-3 || age>100 || msg.data().length==0 || files.size()>=LIMIT ||
+           cache.containsKey(job.key()) || !(p.serverLevel().getEntity(job.entity()) instanceof Mob mob) ||
+           !mob.getUUID().equals(job.uuid()) || !mob.isAlive() || !identify(mob,state(mob)).key().equals(job.key()))return;
+        try{
+            var pose=decode(msg.data());
+            Files.createDirectories(directory);
+            String file=job.key()+".ph";
+            var tmp=Files.createTempFile(directory,"capture-",".tmp");
+            try{
+                Files.write(tmp,msg.data());
+                Files.move(tmp,directory.resolve(file),StandardCopyOption.REPLACE_EXISTING);
+            }finally{Files.deleteIfExists(tmp);}
+            files.add(file);
+            install(job.key(),pose);
+            LOG.info("Recorded automatic transition for {} state {}",BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()),state(mob));
+        }catch(IOException ex){LOG.warn("Cannot store transition profile",ex);}
+    }
+    static PoseProfile lookup(Mob mob,PoseProfile base,int elapsed,double head){
+        if(cache.isEmpty() || elapsed<0 || elapsed>=MotionCurves.TICKS ||
+           Math.abs(head)>2 || Math.abs(mob.getXRot())>2)return base;
+        var obs=tracked.get(mob);
+        if(obs==null || state(mob)!=obs.state() || !cache.containsKey(obs.key()) ||
+            !Objects.equals(Variants.identity(mob),obs.variant()))return base;
+        return cache.get(obs.key());
+    }
+}

@@ -51,7 +51,9 @@ public final class Melee {
         if(target instanceof PartEntity<?> part)target=part.getParent();
         return target instanceof Mob mob ? mob : null;
     }
-    public record Selection(Entity entity,double distance) {}
+    public record Selection(Entity entity,double distance,boolean reconstructed) {
+        public Selection(Entity entity,double distance){this(entity,distance,false);}
+    }
 
     /** A part-only parent must never become an independent attack target. */
     public static boolean canTargetBody(Mob mob) {
@@ -91,8 +93,8 @@ public final class Melee {
         }
     }
     private record Phase(WeakReference<MinecraftServer> server,UUID player,UUID target,Vec3 reference,int age,Pose pose,long time) {}
-    private record Timing(double delay,Phase stamp) {
-        static final Timing LIVE=new Timing(NO_MATCH,null);
+    private record Timing(double delay,Phase stamp,int[] frames) {
+        static final Timing LIVE=new Timing(NO_MATCH,null,null);
     }
     private static final AtomicReference<Phase> LOCAL=new AtomicReference<>();
 
@@ -108,22 +110,29 @@ public final class Melee {
 
     public static void resetTrail(Mob mob){
         var trail=trails.get(mob);
-        if(trail!=null)trail.path.reset();
+        if(trail!=null)trail.reset();
     }
 
     private static Timing clickTiming(ServerPlayer player,Entity requested){
         var server=player.serverLevel().getServer();
-        if(!server.isSingleplayerOwner(player.getGameProfile()) || !player.connection.getConnection().isMemoryConnection())return Timing.LIVE;
+        if(!player.connection.getConnection().isMemoryConnection()){
+            double delay=RemoteTimingServer.delay(player);
+            int[] frames=FrameSync.consume(player,delay);
+            return frames==null?Timing.LIVE:new Timing(delay,null,frames);
+        }
+        if(!server.isSingleplayerOwner(player.getGameProfile()))return Timing.LIVE;
         Phase stamp=LOCAL.getAndSet(null);
         if(stamp==null || stamp.server().get()!=server || !stamp.player().equals(player.getUUID()) ||
            !stamp.target().equals(requested.getUUID()) || System.nanoTime()-stamp.time()>100_000_000L)return Timing.LIVE;
         var trail=trails.get(requested);
         var r=stamp.reference();
-        return trail==null?Timing.LIVE:new Timing(trail.path.align(r.x,r.y,r.z),stamp);
+        return trail==null || trail.path==null?Timing.LIVE:new Timing(trail.path.align(r.x,r.y,r.z),stamp,null);
     }
     private static final class Trail {
-        final TrackedMotion path=new TrackedMotion();
-        int tick;
+        TrackedMotion path;
+        RemoteMotion remote;
+        void reset(){if(path!=null)path.reset();if(remote!=null)remote.reset();}
+        int tick,observers;
         float width,height;
     }
 
@@ -131,21 +140,23 @@ public final class Melee {
     // destination transmitted by the game, including ticks without a packet.
     public static void sent(Mob mob,ServerEntity tracker){
         Trail trail=trails.get(mob);
-        if(trail==null)return;
+        if(trail==null || (trail.path==null && trail.remote==null))return;
         if(mob.isPassenger() || mob.isMultipartEntity() || mob.isRemoved()){
-            trail.path.reset();return;
+            trail.reset();return;
         }
         int now=mob.getServer().getTickCount();
         if(trail.tick+1!=now || trail.width!=mob.getBbWidth() || trail.height!=mob.getBbHeight())
-            trail.path.reset();
+            trail.reset();
         trail.tick=now;
         trail.width=mob.getBbWidth();trail.height=mob.getBbHeight();
         Vec3 dest=tracker.getPositionBase();
-        trail.path.advance(mob.tickCount+1,mob.getX(),mob.getY(),mob.getZ(),
+        if(trail.remote!=null)trail.remote.record(now,mob.getX(),mob.getY(),mob.getZ(),
+            dest.x,dest.y,dest.z,tracker.getLastSentYRot(),tracker.getLastSentXRot());
+        if(trail.path!=null)trail.path.advance(mob.tickCount+1,mob.getX(),mob.getY(),mob.getZ(),
             dest.x,dest.y,dest.z,tracker.getLastSentYRot(),tracker.getLastSentXRot());
     }
 
-    private static Vec estimate(ServerPlayer player,Mob mob,double delay){
+    private static Vec estimate(ServerPlayer player,Mob mob,double delay,int[] frames){
         if(delay==NO_MATCH || mob.isPassenger() || mob.isMultipartEntity())return null;
         var tracked=clocks.get(player);
         Clock clock=tracked==null?null:tracked.get(mob);
@@ -153,13 +164,15 @@ public final class Melee {
         var trail=trails.get(mob);
         if(trail==null || player.getServer().getTickCount()-trail.tick>1 ||
             trail.width!=mob.getBbWidth() || trail.height!=mob.getBbHeight())return null;
-        return trail.path.estimate(mob.tickCount,delay,clock.tracked,mob.getX(),mob.getY(),mob.getZ());
+        if(frames!=null)return trail.remote==null?null:trail.remote.estimate(
+            player.getServer().getTickCount(),clock.start,frames,mob.getX(),mob.getY(),mob.getZ(),mob.getBbWidth());
+        return trail.path==null?null:trail.path.estimate(mob.tickCount,delay,clock.tracked,mob.getX(),mob.getY(),mob.getZ());
     }
 
     private static final class Clock {
         final int tracked;
         boolean observing;
-        int origin,first;
+        int origin,first,start;
         Clock(int tracked){this.tracked=tracked;origin=-1;}
         int elapsed(int age,boolean followsAge){
             // Age-driven animation starts at tick one on the receiving client.
@@ -170,24 +183,37 @@ public final class Melee {
             return elapsed;
         }
     }
+    static boolean tracking(ServerPlayer p){
+        var tracked=clocks.get(p);
+        return tracked!=null && !tracked.isEmpty();
+    }
     @net.neoforged.bus.api.SubscribeEvent
     public static void track(net.neoforged.neoforge.event.entity.player.PlayerEvent.StartTracking event){
         if(event.getEntity() instanceof ServerPlayer player && event.getTarget() instanceof Mob mob){
             var clock=new Clock(mob.tickCount);
             clock.observing=true;
-            clocks.computeIfAbsent(player,k->new WeakHashMap<>()).put(mob,clock);
-            if(player.connection.getConnection().isMemoryConnection())trails.put(mob,new Trail());
+            clock.start=player.getServer().getTickCount();
+            Clock prev=clocks.computeIfAbsent(player,k->new WeakHashMap<>()).put(mob,clock);
+            var trail=trails.computeIfAbsent(mob,k->new Trail());
+            if(prev==null || !prev.observing)trail.observers++;
+            if(player.connection.getConnection().isMemoryConnection()){
+                if(trail.path==null)trail.path=new TrackedMotion();
+            }else if(RemoteTimingServer.eligible(player) && player.connection.hasChannel(FrameSync.Echo.TYPE)){
+                if(trail.remote==null)trail.remote=new RemoteMotion();
+                FrameSync.paired(player,clock.start);
+            }
         }
     }
     @net.neoforged.bus.api.SubscribeEvent
     public static void untrack(net.neoforged.neoforge.event.entity.player.PlayerEvent.StopTracking event){
         if(event.getEntity() instanceof ServerPlayer player && event.getTarget() instanceof Mob mob){
             var tracked=clocks.get(player);
-            if(tracked!=null)tracked.remove(mob);
-            if(player.connection.getConnection().isMemoryConnection())trails.remove(mob);
+            Clock prev=tracked==null?null:tracked.remove(mob);
+            Trail trail=trails.get(mob);
+            if(prev!=null && prev.observing && trail!=null && --trail.observers==0)trails.remove(mob);
         }
     }
-    private static Selection candidate(ServerPlayer player,Entity entity,Vec3 eye,Vec3 direction,Vec3 end,double reach,Vec position,Phase stamp) {
+    private static Selection candidate(ServerPlayer player,Entity entity,Vec3 eye,Vec3 direction,Vec3 end,double reach,Vec position,Phase stamp,double remoteDelay) {
         if(entity instanceof Mob mob) {
             boolean multipart=mob.isMultipartEntity();
             if(multipart && !canTargetBody(mob))return parts(mob,eye,direction,reach);
@@ -226,6 +252,12 @@ public final class Melee {
                         }
                     }
                     first=profile.followsAge()?1:clock.first;
+                    if(position!=null && remoteDelay!=NO_MATCH && clock.observing && !multipart && !mob.isPassenger()){
+                        var phase=RemoteAnimation.phase(clock.tracked,mob.tickCount,remoteDelay);
+                        elapsed=FrameSync.phase(player,clock.start,phase.elapsed());
+                        first=phase.firstUpdate();
+                        profile=Transitions.lookup(mob,profile,elapsed,head);
+                    }
                 }
                 double t=profile!=null ? profile.distance(ray,width,height,mob.yBodyRot,head,mob.getXRot(),elapsed,first)
                     : PROFILES.distance(name,ray,width,height,mob.yBodyRot,head);
@@ -237,7 +269,7 @@ public final class Melee {
                     var target=parts(mob,eye,direction,reach);
                     if(target!=null)return target;
                 }
-                return new Selection(mob,t);
+                return new Selection(mob,t,position!=null);
             }
         }
         if(!entity.isPickable())return null;
@@ -250,6 +282,7 @@ public final class Melee {
     }
     private static Selection nearest(ServerPlayer player,Timing timing,Entity requested) {
         double delay=timing.delay();
+        double remoteDelay=timing.stamp()==null?delay:NO_MATCH;
         double reach=player.entityInteractionRange();
         if(!Double.isFinite(reach) || reach<=0 || !player.isAlive() || player.isSpectator()
                 || player.isRemoved() || player.isUsingItem())return null;
@@ -263,14 +296,36 @@ public final class Melee {
             Direct.exclusiveWallLimit(eye.distanceTo(terrain.getLocation()));
         Selection best=null;
         for(Entity e:player.serverLevel().getAllEntities()) {
-            if(e==player || e instanceof PartEntity<?> || e.isRemoved() || !e.isAlive() || e.isSpectator()
-                    || e.isPassengerOfSameVehicle(player) || e.isInvisibleTo(player)) continue;
-            Vec position=delay!=NO_MATCH && e instanceof Mob mob ? estimate(player,mob,delay) : null;
-            Selection s=candidate(player,e,eye,direction,end,reach,position,e==requested?timing.stamp():null);
+            if(e==player || e instanceof PartEntity<?> || e.isRemoved() || !e.isAlive() || e.isSpectator())continue;
+            if(e instanceof Mob m && !m.isMultipartEntity()){
+                double extent=(best==null?12:14)*Math.max(m.getBbWidth(),m.getBbHeight())+
+                        (best==null?reach:best.distance()+1);
+                if(eye.distanceToSqr(e.position())>extent*extent)continue;
+            }
+            if(e.isPassengerOfSameVehicle(player) || e.isInvisibleTo(player))continue;
+            Vec position=delay!=NO_MATCH && e instanceof Mob mob ? estimate(player,mob,delay,timing.frames()) : null;
+            Selection s=candidate(player,e,eye,direction,end,reach,position,e==requested?timing.stamp():null,remoteDelay);
+            if(e==requested && s!=null && s.reconstructed() && position!=null && remoteDelay!=NO_MATCH &&
+                    e.position().distanceToSqr(position.x(),position.y(),position.z())>0){
+                Vec3 original=eye.add(direction.scale(s.distance()));
+                Vec3 contact=original.add(e.position()).subtract(position.x(),position.y(),position.z());
+                if(eye.distanceToSqr(contact)>reach*reach ||
+                    player.serverLevel().clip(new ClipContext(eye,contact,ClipContext.Block.OUTLINE,
+                            ClipContext.Fluid.NONE,player)).getType()!=HitResult.Type.MISS)return null;
+                if(original.distanceToSqr(contact)>.90*.90){
+                    if(player.serverLevel().clip(new ClipContext(original,contact,ClipContext.Block.OUTLINE,
+                            ClipContext.Fluid.NONE,player)).getType()!=HitResult.Type.MISS)return null;
+                    var box=new net.minecraft.world.phys.AABB(eye,contact).inflate(.001);
+                    for(Entity other:player.serverLevel().getEntities(player,box)){
+                        if(other!=e && other.isAlive() && other.isPickable() && !other.isSpectator() &&
+                            !other.isInvisibleTo(player) && clip(other,eye,contact)<eye.distanceTo(contact))return null;
+                    }
+                }
+            }
             // A present-day blocker must still be respected. The proposed
             // target gets just one position, never a choice between frames.
             if(position!=null && e!=requested){
-                Selection live=candidate(player,e,eye,direction,end,reach,null,null);
+                Selection live=candidate(player,e,eye,direction,end,reach,null,null,NO_MATCH);
                 if(live!=null && (s==null || live.distance()<s.distance()))s=live;
             }
             if(s==null || !(s.distance()<wall))continue;
@@ -288,6 +343,12 @@ public final class Melee {
         int now=player.serverLevel().getServer().getTickCount();
         Integer last=LAST.put(player,now);
         if(last!=null && last==now)return false;
+        if(RemoteTimingServer.eligible(player)){
+            if(FrameSync.replayed(player,now))return false;
+            var tracked=clocks.get(player);
+            Clock clock=tracked==null?null:tracked.get(root(requested));
+            if(clock==null || !clock.observing)return false;
+        }
         Selection result=nearest(player,clickTiming(player,requested),requested);
         return result!=null && result.entity()==requested;
     }

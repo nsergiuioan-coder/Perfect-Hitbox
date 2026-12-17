@@ -1,0 +1,66 @@
+package perfecthitbox;
+
+/** Rebuild vanilla's three-step interpolation from transmitted destinations
+ * in the order received by one observer. All coordinates come from the server. */
+public final class RemoteMotion {
+    private static final int SIZE=24;
+    private final double[] xyz=new double[3*SIZE];
+    private final boolean[] updates=new boolean[SIZE];
+    private int last,count;
+    private int smooth;
+    private double ax,ay,az;
+    private float yaw,pitch;
+
+    public void reset(){count=smooth=0;}
+    private static boolean far(double x,double y,double z,double max){
+        return !(x*x+y*y+z*z<=max*max);
+    }
+    public void record(int tick,double x,double y,double z,double dx,double dy,double dz,float rot,float tilt){
+        if(!Double.isFinite(x+y+z+dx+dy+dz+rot+tilt)){reset();return;}
+        if(tick!=last+1 || far(x-ax,y-ay,z-az,.70))reset();
+        smooth=count==0 || far(x-ax,y-ay,z-az,.25)?0:Math.min(SIZE,smooth+1);
+        int slot=Math.floorMod(tick,SIZE),i=slot*3,j=Math.floorMod(last,SIZE)*3;
+        updates[slot]=count==0 || dx!=xyz[j] || dy!=xyz[j+1] || dz!=xyz[j+2] || yaw!=rot || pitch!=tilt;
+        last=tick;count=Math.min(SIZE,count+1);
+        ax=x;ay=y;az=z;yaw=rot;pitch=tilt;
+        xyz[i]=dx;xyz[i+1]=dy;xyz[i+2]=dz;
+    }
+    public Vec estimate(int now,int tracked,int[] frames,double px,double py,double pz){
+        return estimate(now,tracked,frames,px,py,pz,0);
+    }
+    public Vec estimate(int now,int tracked,int[] frames,double px,double py,double pz,double width){
+        if(count<3 || now-last<0 || now-last>1 || frames==null ||
+            far(px-ax,py-ay,pz-az,.70))return null;
+        int from=Math.max(tracked,last-count+1),prev=from-1,steps=0,seen=0,first=0;
+        double x=0,y=0,z=0;
+        for(int tick:frames){
+            if(tick<from)continue;
+            if(tick<prev || tick>last || tick-prev>SIZE)return null;
+            int k=Math.floorMod(tick,SIZE)*3;
+            if(seen++==0){
+                first=tick;
+                x=xyz[k];y=xyz[k+1];z=xyz[k+2];
+            }else{
+                for(int u=prev;u!=tick;){
+                    if(updates[Math.floorMod(++u,SIZE)])steps=3;
+                }
+                if(steps>0){
+                    x+=(xyz[k]-x)/steps;y+=(xyz[k+1]-y)/steps;z+=(xyz[k+2]-z)/steps;
+                    steps--;
+                }
+            }
+            prev=tick;
+        }
+        if(seen<3 || now-prev>5)return null;
+        // Only a broad body following a continuously observed slow trajectory
+        // can cross the usual limit. Never enlarge the shape or the attack ray.
+        if(far(px-x,py-y,pz-z,.90)){
+            if(!(width>1.5) || !Double.isFinite(width) || smooth<Math.max(last-prev+3,last-first)
+                    || far(px-ax,py-ay,pz-az,.25)
+                    || far(px-x,py-y,pz-z,Math.min(1.25,width*.625)))return null;
+        }
+        // A stationary observer still has a valid animation clock.
+        if(!far(px-x,py-y,pz-z,.0005))return new Vec(px,py,pz);
+        return new Vec(x,y,z);
+    }
+}

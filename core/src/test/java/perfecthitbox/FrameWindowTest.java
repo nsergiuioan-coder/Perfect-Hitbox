@@ -1,0 +1,134 @@
+package perfecthitbox;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class FrameWindowTest {
+    private final FrameWindow window=new FrameWindow();
+
+    private void issue(int tick){
+        window.issue(tick,2L*tick,2L*tick+1);
+    }
+    @Test void visibleAgeOnlyRefinesOneTickWithinKnownHistory(){
+        for(int i=1;i<=70;i++){
+            issue(i);
+            assertTrue(window.acknowledge(i,i*2L));
+        }
+        assertEquals(22,window.observedPhase(48,21));
+        assertEquals(22,window.observedPhase(48,23));
+        assertEquals(19,window.observedPhase(48,19));
+        assertEquals(47,window.observedPhase(1,47));
+        assertTrue(window.acknowledge(71,141));
+        assertEquals(23,window.observedPhase(48,22));
+    }
+
+    @Test void onlyTheCurrentConfirmedMarkerCanRepeatOnce(){
+        assertFalse(window.acknowledge(0,0));
+        issue(0);
+        assertFalse(window.acknowledge(0,1));
+        assertTrue(window.acknowledge(0,0));
+        assertFalse(window.acknowledge(0,0));
+        issue(1);
+        assertTrue(window.acknowledge(1,1));
+        assertFalse(window.acknowledge(1,1));
+        assertNull(window.history(1,0));
+        assertTrue(window.acknowledge(1,2));
+        assertArrayEquals(new int[]{0,0,1},window.history(1,0));
+        issue(2);
+        assertTrue(window.acknowledge(2,4));
+        assertFalse(window.acknowledge(2,3));
+        assertFalse(window.acknowledge(2,2));
+    }
+
+    @Test void floodLimitCountsOnlyValidRepliesAndIsPerReceiptTick(){
+        for(int tick=1;tick<=4;tick++)issue(tick);
+        for(int i=0;i<100;i++)assertFalse(window.acknowledge(4,-1));
+        assertTrue(window.acknowledge(4,2));
+        assertTrue(window.acknowledge(4,6));
+        assertFalse(window.acknowledge(4,8));
+        assertNull(window.history(4,1));
+        assertFalse(window.acknowledge(5,4));
+        assertTrue(window.acknowledge(5,8));
+        assertArrayEquals(new int[]{1,3,4},window.history(5,1));
+    }
+
+    @Test void acceptFourTicksAtMostAndRequireRecentConsistentHistory(){
+        for(int tick=1;tick<=8;tick++){
+            issue(tick);
+            if(tick>4)assertTrue(window.acknowledge(tick,2L*(tick-4)));
+        }
+        assertArrayEquals(new int[]{1,2,3,4},window.history(8,3));
+        assertNull(window.history(8,2.74));
+        assertNotNull(window.history(8,2.75));
+        assertNull(window.history(9,3));
+        assertNull(window.history(7,3));
+        assertFalse(window.acknowledge(10,10));
+        for(double rtt:new double[]{-1,3.01,Double.NaN,Double.POSITIVE_INFINITY})
+            assertNull(window.history(8,rtt));
+    }
+
+    @Test void aStaleDeliveryInvalidatesEvenAnOtherwisePlausibleRtt(){
+        for(int tick=1;tick<=3;tick++){
+            issue(tick);
+            assertTrue(window.acknowledge(tick,2L*tick));
+        }
+        assertNotNull(window.history(4,1));
+        assertNull(window.history(5,2));
+        assertNull(window.history(3,1.26));
+        for(int tick=4;tick<=7;tick++)issue(tick);
+        assertTrue(window.acknowledge(7,8));
+        assertNull(window.history(7,3));
+    }
+
+    @Test void jumpsAndMissingIssuesRequireFreshEvidence(){
+        for(int tick=1;tick<=7;tick++){
+            issue(tick);
+            if(tick>=4 && tick<=6)assertTrue(window.acknowledge(tick,2L*(tick-3)));
+        }
+        assertTrue(window.acknowledge(7,14));
+        assertNull(window.history(7,0));
+        issue(8);
+        assertTrue(window.acknowledge(8,15));
+        assertTrue(window.acknowledge(8,16));
+        assertArrayEquals(new int[]{7,7,8},window.history(8,0));
+        issue(10);
+        assertNull(window.history(10,2));
+        assertFalse(window.acknowledge(10,17));
+        assertTrue(window.acknowledge(10,20));
+        assertNull(window.history(10,0));
+    }
+
+    @Test void cannotReissueTheLastConfirmedTickOrBorrowItsRepeat(){
+        issue(6);
+        assertTrue(window.acknowledge(6,12));
+        window.issue(6,123,456);
+        assertFalse(window.acknowledge(6,123));
+        assertFalse(window.acknowledge(6,456));
+        issue(7);
+        assertTrue(window.acknowledge(7,14));
+        assertNull(window.history(7,0));
+    }
+
+    @Test void cannotAliasTokensOrConfirmAMarkerBeforeItWasIssued(){
+        assertThrows(IllegalArgumentException.class,()->window.issue(1,11,11));
+        window.issue(1,Long.MIN_VALUE,Long.MAX_VALUE);
+        assertThrows(IllegalArgumentException.class,()->window.issue(2,2,Long.MIN_VALUE));
+        assertThrows(IllegalArgumentException.class,()->window.issue(2,Long.MAX_VALUE,3));
+        assertFalse(window.acknowledge(0,Long.MIN_VALUE));
+        assertTrue(window.acknowledge(1,Long.MIN_VALUE));
+        assertTrue(window.acknowledge(1,Long.MAX_VALUE));
+    }
+
+    @Test void longRunsKeepOnlyTwelveEchoesAndReturnIndependentArrays(){
+        for(int tick=1;tick<=40;tick++){
+            issue(tick);
+            assertTrue(window.acknowledge(tick,2L*tick));
+            if(tick==36)assertTrue(window.acknowledge(tick,73));
+        }
+        assertFalse(window.acknowledge(40,48));
+        int[] values=window.history(40,0);
+        assertArrayEquals(new int[]{30,31,32,33,34,35,36,36,37,38,39,40},values);
+        values[0]=0;
+        assertEquals(30,window.history(40,0)[0]);
+    }
+}

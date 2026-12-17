@@ -1,0 +1,125 @@
+package perfecthitbox;
+
+import java.security.SecureRandom;
+import java.util.Map;
+import java.util.WeakHashMap;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.minecraft.server.level.ServerLevel;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+
+/** Optional, ordered receipts. No client time, entity coordinates, aim or reach. */
+@EventBusSubscriber(modid="perfecthitbox")
+public final class FrameSync {
+    private static final SecureRandom RANDOM=new SecureRandom();
+    private static final Map<ServerPlayer,FrameSync> SESSIONS=new WeakHashMap<>();
+    private final FrameWindow window=new FrameWindow();
+    private long acknowledged,receivedNanos;
+    private int armedAt,receivedAt;
+    private int issuedAt=Integer.MIN_VALUE;
+    private boolean armed,ready;
+    private boolean replay;
+    private long lastUsed;
+    private boolean used;
+    private FrameSync(){}
+    public record Marker(long first,long repeat) implements CustomPacketPayload {
+        public static final Type<Marker> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","frame1"));
+        public Type<Marker> type(){return TYPE;}
+    }
+    public record Echo(long value,boolean attack) implements CustomPacketPayload {
+        public static final Type<Echo> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","echo1"));
+        public Type<Echo> type(){return TYPE;}
+    }
+    static void register(PayloadRegistrar reg){
+        StreamCodec<RegistryFriendlyByteBuf,Marker> marker=StreamCodec.composite(
+            ByteBufCodecs.VAR_LONG,Marker::first,ByteBufCodecs.VAR_LONG,Marker::repeat,Marker::new);
+        StreamCodec<RegistryFriendlyByteBuf,Echo> echo=StreamCodec.composite(
+            ByteBufCodecs.VAR_LONG,Echo::value,ByteBufCodecs.BOOL,Echo::attack,Echo::new);
+        reg.playToClient(Marker.TYPE,marker,(msg,ctx)->perfecthitbox.client.FrameReceipt.receive(msg));
+        reg.playToServer(Echo.TYPE,echo,(msg,ctx)->{
+            if(ctx.player() instanceof ServerPlayer player){
+                FrameSync sync=SESSIONS.get(player);
+                if(sync!=null)sync.receive(player.getServer().getTickCount(),msg);
+            }
+        });
+    }
+    // A pairing can happen after the level tick. Place the first marker
+    // immediately after the spawn bundle, before the next entity update.
+    static void paired(ServerPlayer player,int now){
+        if(!player.connection.hasChannel(Marker.TYPE) || !player.connection.hasChannel(Echo.TYPE))return;
+        if(!SESSIONS.containsKey(player))issue(player,now);
+    }
+    static int phase(ServerPlayer player,int since,int estimated){
+        var sync=SESSIONS.get(player);
+        return sync==null?estimated:sync.window.observedPhase(since,estimated);
+    }
+    // Queue the marker with the level's updates, before Connection.tick flushes them.
+    @SubscribeEvent public static void tick(LevelTickEvent.Post event){
+        if(!(event.getLevel() instanceof ServerLevel level))return;
+        int now=level.getServer().getTickCount();
+        for(ServerPlayer p:level.players()){
+            if(!RemoteTimingServer.eligible(p) || !p.connection.hasChannel(Marker.TYPE)
+                    || !p.connection.hasChannel(Echo.TYPE) || !Melee.tracking(p)){
+                SESSIONS.remove(p);
+                continue;
+            }
+            issue(p,now);
+        }
+    }
+    private static void issue(ServerPlayer p,int now){
+        FrameSync sync=SESSIONS.computeIfAbsent(p,k->new FrameSync());
+        if(sync.issuedAt==now)return;
+        sync.issuedAt=now;
+        long first=RANDOM.nextLong(),repeat=RANDOM.nextLong();
+        sync.window.issue(now,first,repeat);
+        PacketDistributor.sendToPlayer(p,new Marker(first,repeat));
+    }
+    @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event){
+        if(event.getEntity() instanceof ServerPlayer player)SESSIONS.remove(player);
+    }
+    private void receive(int now,Echo msg){
+        armed=false;
+        replay=false;
+        if(msg.attack()){
+            replay=used && msg.value()==lastUsed;
+            armed=ready && acknowledged==msg.value() && now-receivedAt<=2 &&
+                    System.nanoTime()-receivedNanos<=95_000_000L;
+            if(armed){lastUsed=msg.value();used=true;}
+            armedAt=now;
+            ready=false;
+        }else{
+            ready=window.acknowledge(now,msg.value());
+            if(ready){
+                acknowledged=msg.value();
+                receivedNanos=System.nanoTime();
+                receivedAt=now;
+            }
+        }
+    }
+    static boolean replayed(ServerPlayer p,int tick){
+        var sync=SESSIONS.get(p);
+        return sync!=null && sync.replay && sync.armedAt==tick;
+    }
+    static int[] consume(ServerPlayer p,double delay){
+        FrameSync sync=SESSIONS.get(p);
+        if(sync==null || !sync.armed)return null;
+        sync.armed=false;
+        int now=p.getServer().getTickCount();
+        if(sync.armedAt!=now)return null;
+        // Check the RTT at receipt, separately from client input scheduling.
+        // Only the most recent receipt can arm one proposal.
+        int[] frames=sync.window.history(sync.receivedAt,delay);
+        if(frames==null)return null;
+        int age=now-frames[frames.length-1];
+        return age<=5 && age<=Math.ceil(delay)+2?frames:null;
+    }
+}

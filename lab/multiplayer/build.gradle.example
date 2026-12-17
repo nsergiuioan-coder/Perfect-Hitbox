@@ -1,0 +1,31 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.149'
+}
+group = 'local.phlab'
+version = '1.0'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    version = '21.1.268'
+    runs {
+        client {
+            client()
+            gameDirectory = file('run')
+            programArguments.addAll '--username', 'DevPlayer', '--width', '1280', '--height', '720'
+        }
+    }
+}
+
+tasks.named("runClient") {
+    doFirst {
+        file("launch.json").text = groovy.json.JsonOutput.toJson([
+            cp: classpath.asPath,
+            compile: sourceSets.main.compileClasspath.asPath,
+            args: commandLine,
+            env: environment.findAll { k, v -> k in ["MOD_CLASSES", "FML_MOD_CLASSES"] }
+        ])
+        // Ask java to print its version and exit before invoking the game main class.
+        jvmArgs '-version'
+    }
+}

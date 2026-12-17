@@ -62,6 +62,7 @@ public final class PoseSync {
     }
     private static void clear(){
         sessions.clear();types.clear();poses.clear();legacy.clear();faces=units=0;Variants.clear();
+        Transitions.clear();
     }
     @SubscribeEvent public static void stop(ServerStoppedEvent event){clear();}
     @SubscribeEvent public static void start(ServerStartedEvent event){
@@ -69,6 +70,7 @@ public final class PoseSync {
         directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v6");
         Path previous=directory.resolveSibling("poses-v5");
         Variants.start(previous.resolve("variants-v1"));
+        Transitions.start(directory.resolveSibling("transitions-v1"));
         for(var type:BuiltInRegistries.ENTITY_TYPE) {
             if(!DefaultAttributes.hasSupplier(type))continue;
             var id=BuiltInRegistries.ENTITY_TYPE.getKey(type);

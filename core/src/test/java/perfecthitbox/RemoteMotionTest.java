@@ -1,0 +1,53 @@
+package perfecthitbox;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class RemoteMotionTest {
+    private static RemoteMotion lane(){
+        RemoteMotion motion=new RemoteMotion();
+        for(int i=1;i<=9;i++){
+            double x=i>=7?.6:i>=4?.3:0;
+            motion.record(i,x,0,0,x,0,0,0,0);
+        }
+        return motion;
+    }
+    @Test void stepsOnlyWhenObserverAdvances(){
+        var m=lane();
+        assertEquals(.4,m.estimate(9,1,new int[]{1,2,3,4,5,6,7},.6,0,0).x(),1e-8);
+        assertEquals(.5,m.estimate(9,1,new int[]{2,3,4,5,6,7,7},.6,0,0).x(),1e-8);
+        assertEquals(.4,m.estimate(9,1,new int[]{1,2,3,4,5,6,8},.6,0,0).x(),1e-8);
+    }
+    @Test void vetoStaleAndUntrackedSamples(){
+        var m=lane();
+        assertEquals(new Vec(.6,0,0),m.estimate(9,1,new int[]{3,4,5,6,7,8,9},.6,0,0));
+        int[] frames={1,2,3,4,5,6,7};
+        assertNull(m.estimate(9,6,frames,.6,0,0));
+        assertNull(m.estimate(11,1,frames,.6,0,0));
+        assertNull(m.estimate(9,1,frames,2,0,0));
+        assertNull(m.estimate(9,1,frames,Double.NaN,0,0));
+        m.reset();
+        assertNull(m.estimate(9,1,frames,.6,0,0));
+    }
+    @Test void discontinuityClearsHistory(){
+        var m=lane();
+        m.record(10,4,0,0,4,0,0,0,0);
+        assertNull(m.estimate(10,1,new int[]{6,7,8,9,10},4,0,0));
+    }
+    @Test void largeBodiesRequireContinuousSlowTravel(){
+        var m=new RemoteMotion();
+        for(int i=1;i<=12;i++)m.record(i,.18*i,0,0,.54*(i/3),0,0,0,0);
+        int[] f={1,2,3,4,5,6,7,8};
+        assertNull(m.estimate(12,1,f,2.16,0,0,.9));
+        assertEquals(1.08,m.estimate(12,1,f,2.16,0,0,2).x(),1e-8);
+        assertNull(m.estimate(12,1,f,2.40,0,0,2));
+        m.record(13,2.5,0,0,2.16,0,0,0,0);
+        assertNull(m.estimate(13,1,new int[]{3,4,5,6,7,8,9},2.5,0,0,3));
+    }
+    @Test void largeCorrectionCannotBorrowAnEarlierJump(){
+        var m=new RemoteMotion();
+        double[] x={0,0,0,.69,.94,1.19,1.44,1.69,1.94};
+        for(int i=0;i<x.length;i++)m.record(i+1,x[i],0,0,x[i],0,0,0,0);
+        assertNull(m.estimate(9,1,new int[]{1,2,3,4,5,6,7},1.94,0,0,2));
+    }
+}
