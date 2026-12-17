@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import perfecthitbox.client.Capture;
 import perfecthitbox.client.ClickGeometry;
+import perfecthitbox.client.DebugMesh;
 import perfecthitbox.client.ShadowPick;
 
 @Mixin(EntityRenderDispatcher.class)
@@ -28,6 +29,12 @@ abstract class EntityRenderMixin {
             render.call(renderer,entity,yaw,partial,stack,ClickGeometry.discard(),light);
             return;
         }
+        var debug=DebugMesh.open(entity,buffers,stack.last().pose());
+        if(debug!=null) {
+            render.call(renderer,entity,yaw,partial,stack,debug,light);
+            debug.finish(entity);
+            return;
+        }
         if(!Capture.tracking()) {
             render.call(renderer,entity,yaw,partial,stack,buffers,light);
             return;
@@ -38,5 +45,11 @@ abstract class EntityRenderMixin {
         render.call(renderer, entity, yaw, partial, stack, pose==null ? capture : buffers, light);
         if (pose==null) capture.publish(partial);
         else capture.publishPrepared(partial,pose);
+    }
+
+    @Inject(method="renderHitbox",at=@At("HEAD"),cancellable=true)
+    private static void perfecthitbox$sections(PoseStack stack,com.mojang.blaze3d.vertex.VertexConsumer lines,
+            Entity entity,float partial,float red,float green,float blue,CallbackInfo info){
+        if(DebugMesh.draw(entity,lines))info.cancel();
     }
 }

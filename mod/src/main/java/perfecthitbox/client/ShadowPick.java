@@ -134,6 +134,7 @@ public final class ShadowPick {
     }
 
     public static void enter(Entity entity, double x, double y, double z) {
+        DebugMesh.enter(entity);
         if(!Capture.tracking())return;
         rendering = entity;
         cameraX=x;
@@ -141,7 +142,7 @@ public final class ShadowPick {
         cameraZ=z;
     }
 
-    public static void leave() { rendering = null; }
+    public static void leave() { rendering = null; DebugMesh.leave(); }
 
     private static PoseKey key(UUID id, long frame) {
         return new PoseKey(worldEpoch, id, frame, resourceEpoch);

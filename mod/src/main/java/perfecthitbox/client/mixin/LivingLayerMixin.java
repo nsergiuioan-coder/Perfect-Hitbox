@@ -20,6 +20,7 @@ abstract class LivingLayerMixin {
             int light, Entity entity, float swing, float speed, float partial, float age, float yaw,
             float pitch, Operation<Void> render) {
         if (buffers instanceof Capture capture) buffers = capture.layer(layer);
+        else if (buffers instanceof perfecthitbox.client.DebugMesh debug) buffers = debug.layer(layer);
         else if (buffers instanceof ClickGeometry click) buffers = click.layer(layer);
         render.call(layer, stack, buffers, light, entity, swing, speed, partial, age, yaw, pitch);
     }

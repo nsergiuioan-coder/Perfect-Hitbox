@@ -55,6 +55,7 @@ public final class Capture implements MultiBufferSource {
         || !Boolean.parseBoolean(System.getProperty("perfecthitbox.resample","true"));
     public static boolean tracking(){return DIAGNOSTICS || observer!=null;}
     @SubscribeEvent public static void onFrame(RenderFrameEvent.Pre event) {
+        DebugMesh.beginFrame();
         if(!tracking()){currentFrame++;return;}
         Preload.startFrame();
         ShadowPick.start(++currentFrame);

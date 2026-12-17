@@ -1,6 +1,18 @@
-# Perfect Hitbox 0.5.5
+# Perfect Hitbox 0.5.7
 
-**Build sperimentale.** [Scarica il JAR di prova](https://github.com/nsergiuioan-coder/Perfect-Hitbox/releases/tag/v0.5.5) · [Dati e verifica](lab/cobblemon/README.md)
+**Build sperimentale.** Minecraft Java 1.21.1, NeoForge 21.1.268 e Java 21.
+
+## Vedere le hitbox
+
+Premi **F3+B**. La griglia verde menta segue la geometria della posa visibile sul client. Premi di nuovo F3+B per nasconderla. La mod usa gli stessi vertici che il gioco sta già disegnando. La distanza fra le linee dipende dalle dimensioni del mob e dalla distanza della telecamera.
+
+La griglia sostituisce il disegno di debug standard del mob solo quando è disponibile. Minecraft mantiene la scatola usata per movimento e collisioni. Se il modello è incompatibile, se manca una superficie valida o se il limite di 65.536 segmenti per fotogramma viene raggiunto, può restare visibile la rappresentazione standard. Sono rispettate le restrizioni di debug del server. Su server remoti la visualizzazione richiede il canale di combattimento di Perfect Hitbox.
+
+La griglia è una guida alla mira. Il server convalida ogni attacco in modo indipendente. La sua ricostruzione può divergere in particolare su modelli con animazioni o varianti. Le porzioni trasparenti delle texture possono risultare incluse nella superficie.
+
+## Risultati della 0.5.5
+
+[JAR 0.5.5](https://github.com/nsergiuioan-coder/Perfect-Hitbox/releases/tag/v0.5.5) · [Dati e verifica](lab/cobblemon/README.md)
 
 La 0.5.5 distingue le varianti quando il mob espone un identificatore compatibile nei dati sincronizzati. Il server richiede il profilo al proprietario o a un amministratore che sta osservando l’entità. La forma viene salvata in coordinate relative alla taglia e riutilizzata per esemplari successivi. La prima cattura della variante è rigida e dipende dalla posa osservata. La generazione delle varianti avviene durante gli incontri. La cache è in `config/perfecthitbox/poses-v5/variants-v1`.
 
