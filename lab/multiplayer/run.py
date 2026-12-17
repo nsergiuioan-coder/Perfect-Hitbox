@@ -34,11 +34,14 @@ def arguments():
     p.add_argument("--pack",action="store_true",help="Use the four fixed modded targets in order")
     group=p.add_argument_group("calibrate")
     group.add_argument("--passes",type=int,default=2)
+    group.add_argument("--calibration-types",help="Comma-separated entity IDs for a custom calibration series at reach 16")
     group.add_argument("--cow-reach",type=int,choices=(3,12,16,20),default=3)
     group.add_argument("--settle",type=int,default=60,help="Server ticks after the last sample")
     group=p.add_argument_group("accuracy")
     group.add_argument("--transitions",type=Path,help="Server transition cache exported by calibrate")
     group.add_argument("--delays",default="0,30,60,100,150,250",help="Added RTT in ms")
+    group.add_argument("--travel",type=float,default=1,help="Multiplier for lateral displacement in the moving and gap scenes")
+    group.add_argument("--audit-visual",action="store_true",help="Log alpha.23 visual registration for each probe")
     group.add_argument("--reaches",default="3,12,16,20")
     group.add_argument("--type",default="minecraft:cow")
     group.add_argument("--gap",action="store_true",help="Also send intentionally missed rays")
@@ -59,7 +62,9 @@ def arguments():
     if (a.mode!="perf" and a.boss) or (a.mode=="perf" and a.pack) or (
             a.mode!="accuracy" and (a.gap or a.static or a.server_only or a.transitions)):
         p.error("Wrong mode for selected options")
-    if a.mode=="calibrate" and not a.pack:
+    if not .25<=a.travel<=4:p.error("Use a travel multiplier between .25 and 4")
+    if a.calibration_types and (a.mode!="calibrate" or a.pack):p.error("Use calibration types without --pack")
+    if a.mode=="calibrate" and not a.pack and not a.calibration_types:
         p.error("Calibration requires --pack --mods <directory>")
     if not 1<=a.passes<=12 or not 1<=a.settle<=400:
         p.error("Use 1..12 calibration passes and 1..400 settle ticks")
@@ -101,6 +106,11 @@ def arguments():
     pack=["aquaculture:bluegill","cataclysm:modern_remnant","iceandfire:hippocampus","cataclysm:ignited_berserker"]
     if a.mode=="calibrate":
         scenes=[*zip((3,12,16,20),pack),(a.cow_reach,"minecraft:cow")]
+        if a.calibration_types:
+            names=a.calibration_types.split(",")
+            if len(names)>32 or any(not re.fullmatch(r"[a-z0-9_.-]+:[a-z0-9_./-]+",name) for name in names):
+                p.error("Supply up to 32 entity IDs")
+            scenes=[(16,name) for name in names]
         a.cases=[f"{loop+1},{reach},{name}" for loop in range(a.passes) for reach,name in scenes]
     if a.mode=="accuracy":
         reaches=list(map(int,a.reaches.split(",")))
@@ -164,6 +174,9 @@ def run_pair(a,launch,base,fixtures,mode):
     (client/"options.txt").write_text(options)
     (out/"options.txt").write_text(options)
     common={"lab.port":port,"lab.sync":p,"lab.product":str(client_on).lower()}
+    if accuracy:
+        common["lab.travel"]=a.travel
+        if a.audit_visual:common["lab.auditVisual"]="true"
     if a.guardians:common["lab.guardians"]="true"
     if a.visual_sync:common["perfecthitbox.visualSync"]="true"
     if calibrating:
@@ -221,7 +234,7 @@ def main():
     a.out=a.out.resolve()
     a.out.mkdir(parents=True)
     save(a.out/"setup.json",dict(mode=a.mode,product=a.jar.name,sha256=a.digest,scenes=a.scenes,
-        cases=a.cases,order=a.order,visual_sync=a.visual_sync,guardians=a.guardians,server_only=a.server_only,warm=a.warm,seconds=a.seconds,reach=a.reach,
+        cases=a.cases,order=a.order,visual_sync=a.visual_sync,travel=a.travel,audit_visual=a.audit_visual,guardians=a.guardians,server_only=a.server_only,warm=a.warm,seconds=a.seconds,reach=a.reach,
         settle_ticks=a.settle,transitions={x.name:sha(x)for x in a.transition_files},
         profiles={x.name:sha(x) for x in a.profiles},sources={x.name:sha(x)for x in HERE.iterdir()if x.suffix in (".java",".py")}))
     with tempfile.TemporaryDirectory(prefix="ph-tcp-") as tmp:

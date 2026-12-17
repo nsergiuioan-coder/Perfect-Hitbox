@@ -46,6 +46,20 @@ public class RemoteClient {
             mc.gameRenderer.pick(1);
             var pick=Boolean.getBoolean("lab.product")?Pick.hit(mc):mc.hitResult;
             probes++;
+            if(Boolean.getBoolean("perfecthitbox.visualSync") && Boolean.getBoolean("lab.product") && Boolean.getBoolean("lab.auditVisual")){
+                var cls=Class.forName("perfecthitbox.client.VisualSession");
+                var f=cls.getDeclaredField("sessions");
+                f.setAccessible(true);
+                var session=((java.util.Map<?,?>)f.get(null)).get(mob);
+                if(session!=null){
+                    var pulse=cls.getDeclaredField("pulse");
+                    pulse.setAccessible(true);
+                    var live=cls.getDeclaredField("liveAge");
+                    live.setAccessible(true);
+                    boolean dynamic=(boolean)pulse.getType().getMethod("active").invoke(pulse.get(session));
+                    System.out.println("VISUAL "+stage+" "+mob.tickCount+" "+dynamic+" "+live.getInt(session));
+                }
+            }
             boolean positive=pick instanceof EntityHitResult hit && hit.getEntity()==mob;
             if(positive!=parts[2].equals("gap")){
                 if(!positive && Boolean.getBoolean("lab.product")){

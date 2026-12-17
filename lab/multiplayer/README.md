@@ -2,7 +2,7 @@
 
 Il laboratorio avvia due processi separati su Windows, uno per il client e uno per il server GameTest. Il collegamento TCP usa esclusivamente 127.0.0.1. Ogni processo usa un desktop privato, inclusa la compilazione delle fixture. Se la creazione del desktop fallisce il programma si ferma. Il client richiede comunque una sessione Windows con driver OpenGL funzionante.
 
-Per la prova visiva della [alpha.22](../../docs/alpha22.md) consultare le opzioni e la procedura di verifica riportate nel documento. La cache corrente è v13. Le prove storiche su v12 richiedono le rispettive versioni del prodotto e del laboratorio.
+Le prove della [alpha.23](../../docs/alpha23.md) includono movimenti laterali più ampi e un controllo del percorso rapido nel renderer. Per la prova visiva della [alpha.22](../../docs/alpha22.md) consultare le opzioni e la procedura di verifica riportate nel documento. La cache corrente è v13. Le prove storiche su v12 richiedono le rispettive versioni del prodotto e del laboratorio.
 
 ## Materiale richiesto
 

@@ -129,6 +129,14 @@ public final class Preload {
 
     public static final class Shape {
         private final Surface mesh;
+        double[] vertices(){return mesh.xyz();}
+        boolean bounded(Matrix4f m,float x,float y,float z){
+            // Same physical coordinate bound as VisualAlignment.valid.
+            // 180 * sqrt(2) stays inside the bound after undoing entity yaw.
+            return Math.abs(m.m30()-x)+rx*Math.abs(m.m00())+ry*Math.abs(m.m10())+rz*Math.abs(m.m20())<=180 &&
+                   Math.abs(m.m31()-y)+rx*Math.abs(m.m01())+ry*Math.abs(m.m11())+rz*Math.abs(m.m21())<=255 &&
+                   Math.abs(m.m32()-z)+rx*Math.abs(m.m02())+ry*Math.abs(m.m12())+rz*Math.abs(m.m22())<=180;
+        }
         private final boolean geo;
         private final float rx, ry, rz;
         private final Vector3f lo = new Vector3f(Float.POSITIVE_INFINITY);

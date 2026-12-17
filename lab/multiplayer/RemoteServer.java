@@ -95,7 +95,8 @@ public class RemoteServer {
                     step++;
                     if(step>=5 && mob.tickCount<step-3)throw new AssertionError("Target not ticking "+stage);
                     if(!row[3].equals("static")){
-                        double x=Math.sin(step*Math.PI/14)*(.31+mob.getBbWidth()*.27);
+                        double x=Math.sin(step*Math.PI/14)*(.31+mob.getBbWidth()*.27)
+                                *Double.parseDouble(System.getProperty("lab.travel","1"));
                         mob.setPos(player.getX()+x,mob.getY(),player.getZ()+reach-.45);
                         mob.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
                     }

@@ -6,6 +6,9 @@ public final class RemoteMotion {
     private static final int SIZE=56;
     public record Walk(float speed,float phase){}
     private final double[] xyz=new double[3*SIZE];
+    // Retain the authoritative position at the last few markers separately
+    // from the tracker destination, which may lag movement by several ticks.
+    private final double[] physical=new double[3*8];
     private final boolean[] updates=new boolean[SIZE];
     private int last,count;
     private int smooth;
@@ -23,6 +26,8 @@ public final class RemoteMotion {
         int slot=Math.floorMod(tick,SIZE),i=slot*3,j=Math.floorMod(last,SIZE)*3;
         updates[slot]=count==0 || dx!=xyz[j] || dy!=xyz[j+1] || dz!=xyz[j+2] || yaw!=rot || pitch!=tilt;
         last=tick;count=Math.min(SIZE,count+1);
+        int pose=(tick&7)*3;
+        physical[pose]=x;physical[pose+1]=y;physical[pose+2]=z;
         ax=x;ay=y;az=z;yaw=rot;pitch=tilt;
         xyz[i]=dx;xyz[i+1]=dy;xyz[i+2]=dz;
     }
@@ -30,7 +35,12 @@ public final class RemoteMotion {
         return estimate(now,tracked,frames,px,py,pz,0);
     }
     public Vec estimate(int now,int tracked,int[] frames,double px,double py,double pz,double width){
-        return replay(now,tracked,frames,px,py,pz,width,null,false);
+        return replay(now,tracked,frames,px,py,pz,width,null,false,Double.NaN);
+    }
+
+    /** Only for a fresh single-use receipt already accepted by FrameSync. */
+    public Vec confirmed(int now,int tracked,int[] frames,double px,double py,double pz,double width,double delay){
+        return replay(now,tracked,frames,px,py,pz,width,null,false,delay);
     }
 
     /** Reconstruct vanilla's WalkAnimationState from the same interpolation
@@ -39,12 +49,13 @@ public final class RemoteMotion {
         if(frames==null || frames.length<3 || frames.length>MotionCurves.TICKS+1 ||
                 frames[0]<tracked || frames[0]>tracked+1 || last-count+1>tracked+1 || observed==null)return null;
         float[] state=new float[2];
-        Vec pos=replay(now,tracked,frames,px,py,pz,width,state,flying);
+        // This query may only reproduce the position already approved for this attack.
+        Vec pos=replay(now,tracked,frames,px,py,pz,width,state,flying,3);
         if(pos==null || far(pos.x()-observed.x(),pos.y()-observed.y(),pos.z()-observed.z(),.002))return null;
         return new Walk(state[0],state[1]);
     }
 
-    private Vec replay(int now,int tracked,int[] frames,double px,double py,double pz,double width,float[] state,boolean flying){
+    private Vec replay(int now,int tracked,int[] frames,double px,double py,double pz,double width,float[] state,boolean flying,double delay){
         if(count<3 || now-last<0 || now-last>1 || frames==null ||
             far(px-ax,py-ay,pz-az,.70))return null;
         int from=Math.max(tracked,last-count+1),prev=from-1,steps=0,seen=0,first=0;
@@ -75,12 +86,24 @@ public final class RemoteMotion {
             prev=tick;
         }
         if(seen<3 || now-prev>5)return null;
-        // Only a broad body following a continuously observed slow trajectory
-        // can cross the usual limit. Never enlarge the shape or the attack ray.
         if(far(px-x,py-y,pz-z,.90)){
-            if(!(width>1.5) || !Double.isFinite(width) || smooth<Math.max(last-prev+3,last-first)
-                    || far(px-ax,py-ay,pz-az,.25)
-                    || far(px-x,py-y,pz-z,Math.min(1.25,width*.625)))return null;
+            if(!(width>0) || !Double.isFinite(width) || smooth<Math.max(last-prev+3,last-first)
+                    || far(px-ax,py-ay,pz-az,.25) || far(px-x,py-y,pz-z,1.25))return null;
+            boolean broad=width>1.5 && !far(px-x,py-y,pz-z,width*.625);
+            if(!broad){
+                // Do not charge the vanilla interpolation lag to the network.
+                // Compare marker to marker: the entity can already have
+                // advanced past the last marker by the separately bounded
+                // current tick. Neither distance comes from the client.
+                // Never choose a second ray or a more favorable position.
+                int age=now-prev,k=(prev&7)*3;
+                double sx=physical[k],sy=physical[k+1],sz=physical[k+2];
+                boolean withinNetwork=!far(px-sx,py-sy,pz-sz,.90) ||
+                        last==now && !far(ax-sx,ay-sy,az-sz,.90);
+                if(!(delay>=0 && delay<=3) || age>4 || age>Math.ceil(delay)+1 ||
+                        seen<12 || prev-first<10 || !withinNetwork ||
+                        far(sx-x,sy-y,sz-z,.70))return null;
+            }
         }
         // A stationary observer still has a valid animation clock.
         if(!far(px-x,py-y,pz-z,.0005))return new Vec(px,py,pz);

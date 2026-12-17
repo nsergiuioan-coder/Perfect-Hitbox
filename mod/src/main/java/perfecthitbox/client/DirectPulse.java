@@ -1,0 +1,249 @@
+package perfecthitbox.client;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import net.minecraft.client.model.geom.ModelPart;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+import perfecthitbox.Surface;
+import perfecthitbox.VisualAlignment;
+import perfecthitbox.VisualPulse;
+import perfecthitbox.client.mixin.PartAccess;
+
+/** Replay only previously validated rigid translations for the same target.
+ * The first actual cube gives us the parent matrix. Its moving children must
+ * each have one static cube, invariant axes, and no descendants. */
+final class DirectPulse {
+    // At |camera| <=128 and |part| <=132 world positions are below 260.
+    // Includes rounding of both the measured and subsequent float poses.
+    private static final double MARGIN=.00022;
+    private static final int MAX_NODES=64;
+    private static final class Node {
+        final ModelPart part;
+        final ModelPart[] children;
+        final ModelPart.Cube[] cubes;
+        Node(ModelPart part){
+            this.part=part;
+            var a=(PartAccess)(Object)part;
+            cubes=a.perfecthitbox$cubes().toArray(ModelPart.Cube[]::new);
+            children=a.perfecthitbox$children().values().toArray(ModelPart[]::new);
+        }
+        boolean stable(){
+            var p=part;
+            if(!p.visible || p.skipDraw || p.xScale!=1 || p.yScale!=1 || p.zScale!=1 ||
+                !(p.x*p.x+p.y*p.y+p.z*p.z<=1024) ||
+                !(Math.abs(p.xRot)+Math.abs(p.yRot)+Math.abs(p.zRot)<=64))return false;
+            var a=(PartAccess)(Object)p;
+            var c=a.perfecthitbox$cubes();
+            var kids=a.perfecthitbox$children();
+            if(c.size()!=cubes.length || kids.size()!=children.length)return false;
+            for(int i=0;i<cubes.length;i++)if(c.get(i)!=cubes[i])return false;
+            if(children.length!=0){
+                int j=0;
+                for(var child:kids.values())if(children[j++]!=child)return false;
+            }
+            return true;
+        }
+    }
+
+    private static final class Leaf {
+        final ModelPart part;
+        final float rx,ry,rz;
+        double x,y,z;
+        final int first;
+        final double[] shape;
+        final Quaternionf rotation;
+        final Matrix4f relative=new Matrix4f();
+        final double[] offsets;
+        float tx,ty,tz;
+        Leaf(ModelPart part,int first,double[] shape){
+            this.part=part;
+            rx=part.xRot;ry=part.yRot;rz=part.zRot;
+            this.first=first;
+            this.shape=shape;
+            rotation=new Quaternionf().rotationZYX(rz,ry,rx);
+            offsets=new double[3*shape.length/2];
+        }
+        void orient(Matrix4f anchor,Vector3f point,double c,double s){
+            relative.set(anchor).rotate(rotation);
+            for(int i=0,r=0;i<shape.length;i+=12){
+                for(int k=0;k<6;k++){
+                    int j=i+switch(k){case 0,3->0;case 1->3;case 2,4->6;default->9;};
+                    relative.transformDirection((float)shape[j],(float)shape[j+1],(float)shape[j+2],point);
+                    offsets[r++]=c*point.x+s*point.z;
+                    offsets[r++]=point.y;
+                    offsets[r++]=c*point.z-s*point.x;
+                }
+            }
+        }
+        boolean refresh(Surface target,double tol,double c,double s){
+            var xyz=target.xyz();var indices=target.indices();
+            int n=offsets.length/3;
+            double dx=0,dy=0,dz=0;
+            for(int i=0,j=0;i<n;i++,j+=3){
+                int r=indices[first+i]*3;
+                dx+=xyz[r]-offsets[j];dy+=xyz[r+1]-offsets[j+1];dz+=xyz[r+2]-offsets[j+2];
+            }
+            dx/=n;dy/=n;dz/=n;
+            for(int i=0,j=0;i<n;i++,j+=3){
+                int r=indices[first+i]*3;
+                if(Math.abs(xyz[r]-offsets[j]-dx)>tol || Math.abs(xyz[r+1]-offsets[j+1]-dy)>tol ||
+                        Math.abs(xyz[r+2]-offsets[j+2]-dz)>tol)return false;
+            }
+            x=c*dx-s*dz;y=dy;z=s*dx+c*dz;
+            return true;
+        }
+    }
+
+    private final Node[] nodes=new Node[MAX_NODES];
+    private final ModelPart.Cube[] ordered;
+    private final ModelPart[] candidates;
+    private final Leaf[] leaves,byCube;
+    private final Matrix4f anchor;
+    private Surface reference;
+    private final VisualPulse.Bounds bounds;
+    private double yaw=Double.NaN;
+    private final double max,spread,sum;
+    private int nodeCount,index,moving;
+    private ModelPart parent;
+    private final Vector3f point=new Vector3f();
+
+    private DirectPulse(int count,Matrix4f m,VisualPulse.Bounds b){
+        anchor=new Matrix4f(m);
+        ordered=new ModelPart.Cube[count];
+        candidates=new ModelPart[count];
+        leaves=new Leaf[b.parts()];
+        byCube=new Leaf[count];
+        bounds=b;
+        max=b.limit()-MARGIN;
+        spread=5*b.tolerance()-2*MARGIN;
+        sum=(3*b.tolerance()-MARGIN)*b.parts();
+    }
+
+    static DirectPulse learn(ModelPart root,ArrayList<AlignedCubes.Entry> entries,int count,
+        VisualAlignment.Frame frame,VisualPulse.Bounds b){
+        if(count==0 || count>128)return null;
+        var anchor=entries.get(0).pose.pose();
+        var plan=new DirectPulse(count,anchor,b);
+        var seen=new IdentityHashMap<Object,Boolean>();
+        if(!plan.collect(root,null,seen,0) || plan.index!=count)return null;
+        seen.clear();
+        for(int i=0,k=0;i<count;i++){
+            var e=entries.get(i);
+            if(e.cube!=plan.ordered[i])return null;
+            var shape=e.shape.vertices();
+            for(int j=0;j<shape.length;j+=3)
+                if(!(shape[j]*shape[j]+shape[j+1]*shape[j+1]+shape[j+2]*shape[j+2]<=16))return null;
+            var t=frame.transform(k);
+            int end=k+shape.length/2;
+            if(t!=null){
+                if(seen.put(t,true)!=null || !e.translate || plan.candidates[i]==null)return null;
+                var p=plan.candidates[i];
+                var expected=new Matrix4f(anchor).translate(p.x/16,p.y/16,p.z/16);
+                if(p.xRot!=0 || p.yRot!=0 || p.zRot!=0)
+                    expected.rotate(new Quaternionf().rotationZYX(p.zRot,p.yRot,p.xRot));
+                var m=e.pose.pose();
+                if(!expected.equals(m,1e-6f))return null;
+                for(int j=k;j<end;j++)if(frame.transform(j)!=t)return null;
+                plan.byCube[i]=plan.leaves[plan.moving++]=new Leaf(p,k,shape);
+            }else plan.byCube[i]=null;
+            k=end;
+        }
+        return plan.moving==plan.leaves.length?plan:null;
+    }
+
+    private boolean collect(ModelPart part,ModelPart owner,IdentityHashMap<Object,Boolean> seen,int depth){
+        if(depth>8 || nodeCount==MAX_NODES || seen.put(part,true)!=null)return false;
+        var n=nodes[nodeCount++]=new Node(part);
+        if(!n.stable())return false;
+        // The entire tree descends from the part whose matrix we sample.
+        // With at most eight unit-scale translations of <=2 blocks, a
+        // 4-block cube radius and a parent norm <=5, every position stays
+        // within 32+5*(4+8*2)=132 blocks of the entity's origin.
+        if(index==0 && n.cubes.length==0 && n.children.length!=1)return false;
+        for(var cube:n.cubes){
+            if(index>=ordered.length || seen.put(cube,true)!=null)return false;
+            if(index==0)parent=part;
+            if(parent==owner && n.cubes.length==1 && n.children.length==0)
+                candidates[index]=part;
+            ordered[index++]=cube;
+        }
+        for(var child:n.children)if(!collect(child,part,seen,depth+1))return false;
+        return true;
+    }
+
+    private static boolean near(float x,float y,float z){
+        return Math.abs(x)<=128 && Math.abs(y)<=128 && Math.abs(z)<=128;
+    }
+
+    boolean ready(ModelPart root,ModelPart.Cube cube,Matrix4f m,Surface target,double yaw,float ox,float oy,float oz){
+        if(target==null || root!=nodes[0].part || cube!=ordered[0] ||
+            !near(ox,oy,oz) || !(Math.abs(m.m30()-ox)+Math.abs(m.m31()-oy)+Math.abs(m.m32()-oz)<=32) ||
+            !m.isAffine())return false;
+        for(int i=0;i<nodeCount;i++)if(!nodes[i].stable())return false;
+        boolean changed=this.yaw!=yaw || m.m00()!=anchor.m00() || m.m01()!=anchor.m01() || m.m02()!=anchor.m02() ||
+            m.m10()!=anchor.m10() || m.m11()!=anchor.m11() || m.m12()!=anchor.m12() ||
+            m.m20()!=anchor.m20() || m.m21()!=anchor.m21() || m.m22()!=anchor.m22();
+        if((changed || target!=reference) && !refresh(m,target,yaw,changed))return false;
+        double sx=0,sy=0,sz=0,scale=-1;
+        for(var leaf:leaves){
+            var p=leaf.part;
+            if(leaf.rx!=p.xRot || leaf.ry!=p.yRot || leaf.rz!=p.zRot)return false;
+            m.transformPosition(p.x/16,p.y/16,p.z/16,point);
+            double x=ox+leaf.x,y=oy+leaf.y,z=oz+leaf.z;
+            leaf.tx=(float)x;leaf.ty=(float)y;leaf.tz=(float)z;
+            x-=point.x;y-=point.y;z-=point.z;
+            double length=Math.sqrt(x*x+y*y+z*z);
+            if(scale<0)scale=length;
+            if(length>max || Math.abs(length-scale)>spread)return false;
+            sx+=x;sy+=y;sz+=z;
+        }
+        index=0;
+        return sx*sx+sy*sy+sz*sz<=sum*sum;
+    }
+
+    private boolean refresh(Matrix4f m,Surface target,double yaw,boolean changed){
+        reference=null;
+        if(!bounds.accepts(target))return false;
+        double a=Math.toRadians(yaw),c=Math.cos(a),s=Math.sin(a);
+        if(changed){
+            float norm=m.m00()*m.m00()+m.m01()*m.m01()+m.m02()*m.m02()
+                +m.m10()*m.m10()+m.m11()*m.m11()+m.m12()*m.m12()
+                +m.m20()*m.m20()+m.m21()*m.m21()+m.m22()*m.m22();
+            if(!(norm<=25))return false;
+            this.yaw=Double.NaN;
+            for(var leaf:leaves)leaf.orient(m,point,c,s);
+            anchor.set(m);
+            this.yaw=yaw;
+        }
+        double tol=bounds.tolerance()-MARGIN;
+        for(var leaf:leaves)if(!leaf.refresh(target,tol,c,s))return false;
+        reference=target;
+        return true;
+    }
+
+    boolean complete(){return index==ordered.length;}
+    void draw(ModelPart.Cube cube,PoseStack.Pose pose,VertexConsumer sink,int light,int overlay,int color){
+        if(index>=ordered.length || ordered[index]!=cube){
+            index=ordered.length+1;
+            cube.compile(pose,sink,light,overlay,color);
+            return;
+        }
+        var leaf=byCube[index++];
+        if(leaf==null){
+            cube.compile(pose,sink,light,overlay,color);
+            return;
+        }
+        var m=pose.pose();
+        float x=m.m30(),y=m.m31(),z=m.m32();
+        try{
+            m.setTranslation(leaf.tx,leaf.ty,leaf.tz);
+            cube.compile(pose,sink,light,overlay,color);
+        }finally{
+            m.setTranslation(x,y,z);
+        }
+    }
+}

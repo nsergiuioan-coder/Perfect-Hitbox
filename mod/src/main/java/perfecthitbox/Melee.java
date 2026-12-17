@@ -182,8 +182,8 @@ public final class Melee {
         var trail=trails.get(mob);
         if(trail==null || player.getServer().getTickCount()-trail.tick>1 ||
             trail.width!=mob.getBbWidth() || trail.height!=mob.getBbHeight() || trail.scale!=PoseSync.scale(mob))return null;
-        if(frames!=null)return trail.remote==null?null:trail.remote.estimate(
-            player.getServer().getTickCount(),clock.start,frames,mob.getX(),mob.getY(),mob.getZ(),mob.getBbWidth());
+        if(frames!=null)return trail.remote==null?null:trail.remote.confirmed(
+            player.getServer().getTickCount(),clock.start,frames,mob.getX(),mob.getY(),mob.getZ(),mob.getBbWidth(),delay);
         return trail.path==null?null:trail.path.estimate(mob.tickCount,delay,clock.tracked,mob.getX(),mob.getY(),mob.getZ());
     }
 

@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import perfecthitbox.client.Preload;
+import perfecthitbox.client.AlignedBuffer;
 
 @Mixin(ModelPart.Cube.class)
 abstract class CubeMixin {
@@ -38,8 +39,13 @@ abstract class CubeMixin {
         }
     }
 
-    @Inject(method="compile", at=@At("HEAD"))
+    @Inject(method="compile", at=@At("HEAD"),cancellable=true)
     private void perfecthitbox$begin(PoseStack.Pose pose, VertexConsumer sink, int light, int overlay, int color, CallbackInfo ci) {
+        if(sink instanceof AlignedBuffer.Deferred deferred && perfecthitbox$shape!=null &&
+            deferred.defer((ModelPart.Cube)(Object)this,perfecthitbox$shape,pose,light,overlay,color)){
+            ci.cancel();
+            return;
+        }
         if (perfecthitbox$shape != null && (perfecthitbox.client.ClickGeometry.sampling() || perfecthitbox.client.Capture.tracking()))
             Preload.begin(sink, perfecthitbox$shape, pose.pose());
     }

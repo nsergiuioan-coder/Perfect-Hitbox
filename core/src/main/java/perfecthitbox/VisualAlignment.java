@@ -50,7 +50,7 @@ public final class VisualAlignment {
     public static final class Frame {
         private final byte[] slots;
         private final Transform[] transforms;
-        private Frame(byte[] slots,Transform[] transforms){
+        Frame(byte[] slots,Transform[] transforms){
             this.slots=slots;
             this.transforms=transforms;
         }
@@ -137,6 +137,14 @@ public final class VisualAlignment {
         return new VisualAlignment(slots,anchor,moving,tolerance,limit);
     }
 
+    /** Geometry required during frame(), after enrollment is complete. */
+    public boolean[] requiredCorners(){
+        var required=new boolean[slots.length];
+        for(int p:anchor.group)required[p]=true;
+        for(int i=0;i<slots.length;i++)if(slots[i]!=0)required[i]=true;
+        return required;
+    }
+
     /** Null means use the original pose for both targeting and rendering. */
     public Frame frame(Surface current){
         if(!valid(current) || current.indices().length!=slots.length)return null;
@@ -206,7 +214,7 @@ public final class VisualAlignment {
 
     // Connectivity uses rendered positions, because quad faces can duplicate
     // each corner with a different normal or UV. Never split a shared vertex.
-    private static List<int[]> components(Surface mesh){
+    static List<int[]> components(Surface mesh){
         int n=mesh.faceCount();
         int[] parent=new int[n];
         var seen=new HashMap<Vec,Integer>();
@@ -239,7 +247,7 @@ public final class VisualAlignment {
         for(int i:group)max=Math.max(max,length(sub(at(a,i),at(b,i))));
         return max;
     }
-    private static boolean valid(Surface mesh){
+    static boolean valid(Surface mesh){
         if(mesh==null || mesh.xyz()==null || mesh.indices()==null)return false;
         int n=mesh.indices().length,k=mesh.xyz().length;
         if(n<6 || n>MAX_CORNERS || n%3!=0 || k==0 || k>3*MAX_CORNERS || k%3!=0)return false;

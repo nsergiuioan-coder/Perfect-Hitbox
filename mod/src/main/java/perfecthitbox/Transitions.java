@@ -27,6 +27,7 @@ public final class Transitions {
     private static final org.slf4j.Logger LOG=LogUtils.getLogger();
     private static final int LIMIT=256;
     private static final Map<UUID,WalkTransition> cache=new HashMap<>();
+    private static final Map<UUID,byte[]> references=new HashMap<>();
     private static final Set<UUID> legacy=new HashSet<>();
     private static final Map<PoseProfile,WalkTransition> walks=new IdentityHashMap<>();
     private static final Map<ServerPlayer,Pending> pending=new WeakHashMap<>();
@@ -74,7 +75,7 @@ public final class Transitions {
     }
     static void clear(){
         cache.clear();walks.clear();pending.clear();tracked.clear();files.clear();directory=null;faces=units=0;
-        legacy.clear();oldFiles.clear();
+        legacy.clear();oldFiles.clear();references.clear();
     }
 
     private static Observation identify(Mob m,int state){
@@ -94,7 +95,13 @@ public final class Transitions {
             throw new IOException("Invalid or over-budget transition profile");
         return transition;
     }
-    private static void install(UUID key,WalkTransition transition){
+    static byte[] visual(Mob mob){
+        var obs=tracked.get(mob);
+        return obs==null || obs.variant()!=null || state(mob)!=obs.state()?null:references.get(obs.key());
+    }
+    private static void install(UUID key,WalkTransition transition,byte[] encoded){
+        references.remove(key);
+        if(VisualSync.ENABLED && !transition.walking())references.put(key,encoded.clone());
         var pose=transition.rest();
         var old=cache.put(key,transition);
         if(old!=null){
@@ -116,7 +123,8 @@ public final class Transitions {
         if(!source.contains(name))return false;
         Path path=directory.resolve(name);
         if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))try(var in=Files.newInputStream(path)){
-            install(key,decode(key,in.readNBytes(PoseProfile.MAX_BYTES+1)));
+            var encoded=in.readNBytes(PoseProfile.MAX_BYTES+1);
+            install(key,decode(key,encoded),encoded);
             return true;
         }catch(IOException ex){LOG.warn("Invalid transition profile {}",name,ex);}
         source.remove(name);
@@ -192,7 +200,7 @@ public final class Transitions {
                 Files.move(tmp,directory.resolve(file),StandardCopyOption.REPLACE_EXISTING);
             }finally{Files.deleteIfExists(tmp);}
             files.add(file);
-            install(job.key(),pose);
+            install(job.key(),pose,msg.data());
             LOG.info("Recorded automatic transition for {} state {}",BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()),state(mob));
         }catch(IOException ex){LOG.warn("Cannot store transition profile",ex);}
     }

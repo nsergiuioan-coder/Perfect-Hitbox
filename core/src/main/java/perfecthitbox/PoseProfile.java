@@ -223,12 +223,19 @@ public final class PoseProfile {
 
     /** Fit only during registration. Never mutate the local renderer model. */
     public VisualAlignment align(Surface local,double width,double height,double head,double pitch,int elapsed) {
-        if(unstable==null || !(width>0 && height>0 && Double.isFinite(width+height+head+pitch)) || elapsed<0)return null;
+        return VisualAlignment.masked(local,reference(width,height,head,pitch,elapsed),unstable);
+    }
+    /** Equal phase, dimensions and angles imply the same immutable target. */
+    public int referencePhase(int elapsed){
+        return transitionCurves()==null?-1:curves.phase(elapsed,1);
+    }
+    public Surface reference(double width,double height,double head,double pitch,int elapsed){
+        if(transitionCurves()==null || !(width>0 && height>0 && Double.isFinite(width+height+head+pitch)) || elapsed<0)return null;
         var mesh=sample(head,pitch,0,1,0,elapsed,1,0);
         if(mesh==null)return null;
         var xyz=mesh.xyz().clone();
         for(int i=0;i<xyz.length;i++)xyz[i]*=i%3==1?height:width;
-        return VisualAlignment.masked(local,new Surface(xyz,indices),unstable);
+        return new Surface(xyz,indices.clone());
     }
     private Surface sample(double head,double pitch,double yaw,double c,double s,int elapsed,int firstUpdate,int entityId){
         double t=idMotion==null?curves.phase(elapsed,firstUpdate):idMotion.phase(entityId,elapsed);

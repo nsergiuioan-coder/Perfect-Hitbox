@@ -17,22 +17,74 @@ import perfecthitbox.*;
 public final class VisualSession {
     private static final Map<EntityType<?>,PoseProfile> profiles=new IdentityHashMap<>();
     private static final Map<Mob,VisualSession> sessions=new WeakHashMap<>();
+    private record Key(EntityType<?> type,int state){}
+    private static final Map<Key,PoseProfile> transitions=new HashMap<>();
+    private final int state;
     private static int received,units;
     private final WeakReference<Mob> owner;
     private final PoseProfile profile;
     private final float width,height;
     private boolean tried;
+    private final VisualPulse pulse=new VisualPulse();
+    private int cachedAge=-1,cachedPhase=-1;
+    private double cachedHead,cachedPitch;
+    private Surface target,liveTarget;
+    private PoseProfile observed;
+    private int liveAge=-1;
     private VisualAlignment alignment;
+
+    private AlignedCubes cubes;
+    AlignedCubes cubes(){
+        if(cubes==null)cubes=new AlignedCubes();
+        return cubes;
+    }
+    boolean translationOnly(){return pulse.active();}
+    VisualPulse.Bounds bounds(){return pulse.bounds();}
+    Surface quickTarget(double yaw,float partial){
+        if(!pulse.active())return null;
+        var mob=owner.get();
+        if(mob==null)return null;
+        return reference(mob,Mth.wrapDegrees(Mth.rotLerp(partial,mob.yHeadRotO,mob.yHeadRot)-yaw),
+            Mth.lerp(partial,mob.xRotO,mob.getXRot()),Math.max(0,mob.tickCount-1));
+    }
+    private Surface reference(Mob mob,double head,double pitch,int elapsed){
+        if(cachedAge!=elapsed || cachedHead!=head || cachedPitch!=pitch){
+            int phase=profile.referencePhase(elapsed);
+            if(phase!=cachedPhase || cachedHead!=head || cachedPitch!=pitch){
+                target=profile.reference(width,height,head,pitch,elapsed);
+                cachedPhase=phase;
+            }
+            cachedAge=elapsed;cachedHead=head;cachedPitch=pitch;
+        }
+        if(!pulse.active())return target;
+        if(cachedAge<MotionCurves.TICKS && Math.abs(cachedHead)<=2 && Math.abs(cachedPitch)<=2 &&
+            !transitions.isEmpty() && Transitions.state(mob)==state){
+            if(liveAge!=cachedAge){
+                liveAge=cachedAge;
+                observed=Variants.identity(mob)==null?transitions.get(new Key(mob.getType(),state)):null;
+                liveTarget=observed==null?null:observed.reference(width,height,0,0,cachedAge);
+            }
+            if(liveTarget!=null)return liveTarget;
+        }
+        return target;
+    }
+    boolean[] requiredCorners(){
+        // Pulse detection needs the whole unmodified body until it either
+        // enrolls its own parts or permanently leaves alignment to the fit.
+        if(!pulse.done())return null;
+        return pulse.active()?pulse.requiredCorners():alignment.requiredCorners();
+    }
 
     private VisualSession(Mob mob,PoseProfile profile){
         owner=new WeakReference<>(mob);
         this.profile=profile;
+        this.state=Transitions.state(mob);
         width=mob.getBbWidth();
         height=mob.getBbHeight();
     }
 
-    static void clear(){profiles.clear();sessions.clear();received=units=0;}
-    public static void reload(){sessions.clear();profiles.clear();}
+    static void clear(){profiles.clear();transitions.clear();sessions.clear();received=units=0;}
+    public static void reload(){sessions.clear();profiles.clear();transitions.clear();}
     public static void receive(VisualSync.Reference msg,Player player){
         Minecraft mc=Minecraft.getInstance();
         var conn=mc.getConnection();
@@ -41,11 +93,24 @@ public final class VisualSession {
                 || received>=VisualSync.LIMIT)return;
         received++;
         var type=BuiltInRegistries.ENTITY_TYPE.getOptional(msg.id()).orElse(null);
-        if(type==null || profiles.containsKey(type))return;
+        if(type==null || msg.state() < -1 || msg.state()>65535)return;
         try{
-            var profile=PoseProfile.read(msg.data());
-            if(!profile.visualCandidate() || profile.cost()>2000000-units)return;
-            profiles.put(type,profile);
+            PoseProfile profile;
+            if(msg.state()==-1){
+                if(profiles.containsKey(type))return;
+                profile=PoseProfile.read(msg.data());
+                if(!profile.visualCandidate() || profile.cost()>2000000-units)return;
+                profiles.put(type,profile);
+            }else{
+                var base=profiles.get(type);
+                var key=new Key(type,msg.state());
+                if(base==null || transitions.containsKey(key))return;
+                var recording=WalkTransition.read(msg.data());
+                profile=recording.rest();
+                if(recording.walking() || !profile.followsAge() || profile.faces()!=base.faces()
+                        || profile.cost()>2000000-units)return;
+                transitions.put(key,profile);
+            }
             units+=profile.cost();
         }catch(IOException | RuntimeException invalid){/* Leave the original model intact. */}
     }
@@ -55,16 +120,23 @@ public final class VisualSession {
         if(profile==null || mob.isRemoved() || !mob.isAddedToLevel() || mob.isPassenger() || mob.isBaby()
                 || mob.level()!=Minecraft.getInstance().level || mob.level().getEntity(mob.getId())!=mob)return null;
         var session=sessions.computeIfAbsent(mob,key->new VisualSession(key,profile));
-        return (session.tried && session.alignment==null) || session.width!=mob.getBbWidth()
+        return (session.tried && session.alignment==null && !session.pulse.active() && !session.pulse.needsSample(Math.max(0,mob.tickCount-1))) || session.width!=mob.getBbWidth()
                 || session.height!=mob.getBbHeight()?null:session;
     }
     VisualAlignment.Frame frame(Surface local,double yaw,float partial){
         var mob=owner.get();
         if(mob==null)return null;
+        double head=Mth.wrapDegrees(Mth.rotLerp(partial,mob.yHeadRotO,mob.yHeadRot)-yaw);
+        double pitch=Mth.lerp(partial,mob.xRotO,mob.getXRot());
+        int elapsed=Math.max(0,mob.tickCount-1);
         if(!tried){
             tried=true;
-            double head=Mth.wrapDegrees(Mth.rotLerp(partial,mob.yHeadRotO,mob.yHeadRot)-yaw);
-            alignment=profile.align(local,width,height,head,Mth.lerp(partial,mob.xRotO,mob.getXRot()),Math.max(0,mob.tickCount-1));
+            alignment=profile.align(local,width,height,head,pitch,elapsed);
+        }
+        if(pulse.needsSample(elapsed) || pulse.active()){
+            if(!pulse.active())pulse.observe(local,reference(mob,head,pitch,elapsed),elapsed);
+            if(pulse.active())return pulse.frame(local,reference(mob,head,pitch,elapsed));
+            if(pulse.done())target=null;
         }
         return alignment==null?null:alignment.frame(local);
     }

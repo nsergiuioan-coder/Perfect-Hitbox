@@ -128,11 +128,25 @@ public class PerfClient {
                 field.setAccessible(true);
                 alignment.setAccessible(true);
                 var sessions=(java.util.Map<?,?>)field.get(null);
-                int active=0;
+                var pulse=cls.getDeclaredField("pulse");
+                pulse.setAccessible(true);
+                int active=0,running=0;
                 for(int id:ids){
                     Object session=sessions.get(mc.level.getEntity(id));
-                    if(session!=null && alignment.get(session)!=null)active++;
+                    if(session==null)continue;
+                    boolean dynamic=(boolean)pulse.getType().getMethod("active").invoke(pulse.get(session));
+                    if(dynamic)running++;
+                    if(dynamic || alignment.get(session)!=null)active++;
                 }
+                var batch=Class.forName("perfecthitbox.client.AlignedCubes");
+                var counters=new java.util.ArrayList<String>();
+                for(String name:new String[]{"directAttempts","directHits","directMismatches"}){
+                    var count=batch.getDeclaredField(name);
+                    count.setAccessible(true);
+                    counters.add(Long.toString(count.getLong(null)));
+                }
+                signal("direct"+stage,String.join(",",counters));
+                signal("dynamic"+stage,Integer.toString(running));
                 signal("aligned"+stage,Integer.toString(active));
             }catch(ReflectiveOperationException ex){throw new AssertionError(ex);}
         }

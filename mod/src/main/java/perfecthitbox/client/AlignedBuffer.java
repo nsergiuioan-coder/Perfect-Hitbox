@@ -1,6 +1,8 @@
 package perfecthitbox.client;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.model.geom.ModelPart;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
@@ -70,10 +72,36 @@ public final class AlignedBuffer implements MultiBufferSource {
     private static final int STRIDE=18,FLAGS=16,ORDER=17,ALL=31,PACKED=-1;
     private static final ThreadLocal<int[]> SPARE=new ThreadLocal<>();
 
-    private final class Pass implements VertexConsumer {
+    public interface Deferred {
+        void body(ModelPart root);
+        boolean defer(ModelPart.Cube cube,Preload.Shape shape,PoseStack.Pose pose,int light,int overlay,int color);
+    }
+
+    private final class Pass implements VertexConsumer,Deferred {
         private final VertexConsumer out;
         private int[] data;
         private int count;
+        private AlignedCubes pending;
+        private ModelPart root;
+
+        @Override public void body(ModelPart root){
+            if(count==0 && data!=null && pending==null)this.root=root;
+        }
+
+        @Override public boolean defer(ModelPart.Cube cube,Preload.Shape shape,PoseStack.Pose pose,int light,int overlay,int color){
+            if(data==null || count!=0)return false;
+            if(pending==null){
+                var batch=session.cubes();
+                if(!batch.begin())return false;
+                pending=batch;
+                pending.root=root;
+                if(root!=null && pending.direct(session,cube,pose,yaw,partial,ox,oy,oz))pending.fast=true;
+            }
+            if(pending.fast)return pending.compile(cube,pose,out,light,overlay,color);
+            if(pending.add(cube,shape,pose,light,overlay,color))return true;
+            flush(false);
+            return false;
+        }
 
         Pass(VertexConsumer out){
             this.out=out;
@@ -83,6 +111,7 @@ public final class AlignedBuffer implements MultiBufferSource {
         }
 
         private int begin(float x,float y,float z){
+            if(pending!=null)flush(false);
             if(data==null)return -1;
             if(count==CAP){flush(false);return -1;}
             int i=count++*STRIDE;
@@ -209,6 +238,12 @@ public final class AlignedBuffer implements MultiBufferSource {
             if(align)try{result=adjusted();}
             catch(RuntimeException | LinkageError unsupported){/* Restore unmodified positions. */}
             try{
+                if(pending!=null){
+                    var batch=pending;
+                    pending=null;
+                    batch.finish(out,align?session:null,ox,oy,oz,yaw,partial);
+                    return;
+                }
                 for(int j=0;j<count;j++){
                     int i=j*STRIDE;
                     if(result!=null)for(int l=0;l<6;l++)put(i+l,result[j*6+l]);
