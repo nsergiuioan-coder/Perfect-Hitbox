@@ -42,9 +42,10 @@ public final class PoseProfile {
         if(data.length>MAX_BYTES)throw new IOException("Payload size");
         try(var in=new DataInputStream(new BufferedInputStream(new InflaterInputStream(new ByteArrayInputStream(data))))){
             int format=in.readInt();
-            if(format<0x50485034 || format>0x50485036)throw new IOException("Unknown pose format");
+            if(format<0x50485034 || format>SharedMotion.FORMAT)throw new IOException("Unknown pose format");
             boolean rotates=in.readBoolean();
             boolean view=in.readBoolean();
+            if(view && format==SharedMotion.FORMAT)throw new IOException("Unsupported observer motion");
             int n=in.readUnsignedShort();
             if(n<1 || n>MAX_FACES)throw new IOException("Face count");
             var curves=MotionCurves.read(in,n,format);

@@ -17,7 +17,7 @@ public final class MotionCurves {
     final short[][] paths;
     final short[][] slots;
     final double extent;
-    private MotionCurves(int start,int period,int step,int count,short[][] paths,short[][] slots,int bound,double scale,boolean ageDriven,byte[][] schedule) {
+    MotionCurves(int start,int period,int step,int count,short[][] paths,short[][] slots,int bound,double scale,boolean ageDriven,byte[][] schedule) {
         this.ageDriven=ageDriven;
         this.schedule=schedule;
         this.start=start;this.period=period;this.step=step;this.count=count;
@@ -73,6 +73,8 @@ public final class MotionCurves {
             byte[] full=pack(frames,rotates,start,period,view,ageDriven,schedule,trials);
             if(full!=null)return full;
             if(!view && frames[0][0].length>=9*128){
+                byte[] shared=SharedMotion.encode(frames,rotates,start,period,ageDriven,schedule);
+                if(shared!=null)return shared;
                 byte[] smaller=reduceMotion(frames,rotates,start,period,ageDriven,schedule);
                 if(smaller!=null)return smaller;
             }
@@ -206,6 +208,8 @@ public final class MotionCurves {
         }
         if(!(step==0 || step==1 || step==2 || step==4) || start>12 || period>=TICKS ||
                 size<1 || size>MAX_CURVES || size>n*9*ANGLES)throw new IOException("Invalid timeline");
+        if(format==SharedMotion.FORMAT)
+            return SharedMotion.read(in,n,step,start,period,size,shift,mode==1,schedule);
         int count=step==0?1:1+(TICKS-1)/step;
         short[][] paths=new short[count][size];
         int bound=0;
