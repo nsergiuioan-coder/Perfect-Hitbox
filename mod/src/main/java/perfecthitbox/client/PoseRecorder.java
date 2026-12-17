@@ -12,6 +12,7 @@ final class PoseRecorder {
     private Mob current;
     private final short[][][] frames=new short[9][MotionCurves.TICKS][];
     private final short[][] delayed=new short[4][];
+    private final short[][] precise=new short[9][];
     private static final int[] PROBES={10,23,37};
     private long ageError,relativeError;
     private boolean ageDriven;
@@ -54,6 +55,8 @@ final class PoseRecorder {
         }
         if(surface.faceCount()!=neutral.faceCount())throw new ChangedTopology();
         if(budget!=null)surface=budget.select(surface,PoseProfile.MAX_FACES);
+        if(angle>=0 && angle<9 && !moving && !view)
+            precise[angle]=MotionCurves.fine(surface,mob.getBbWidth(),mob.getBbHeight());
         return MotionCurves.quantize(surface,mob.getBbWidth(),mob.getBbHeight());
     }
     private short[] observer(Minecraft mc,int azimuth,int elevation) throws IOException {
@@ -121,17 +124,27 @@ final class PoseRecorder {
                 turned+=Math.abs(-a[j+2]-b[j])+Math.abs(a[j]-b[j+2]);
             }
             rotates=fixed>=turned*.5;
-            if(!moving && rotates){
-                var left=observer(mc,12,3);
-                var right=observer(mc,36,5);
-                view=left.length==right.length && difference(left,right)>100;
-            }
+            if(!moving && rotates)view=observerDependent(mc);
             angle=0;
         }else{
             frames[angle][tick]=view?observer(mc,tick,angle):sample(mc,0,angle,tick);
             if(++tick==(moving || view?MotionCurves.TICKS:1)){tick=0;angle++;}
         }
         return angle==9 && (!moving || view);
+    }
+
+    // A pose chosen independently for each entity can look like a response
+    // to the observer. Compare equal-height views and repeat the experiment
+    // in reverse order before discarding the head and pitch samples.
+    private boolean observerDependent(Minecraft mc) throws IOException {
+        var left=observer(mc,12,4);
+        var right=observer(mc,36,4);
+        long response=difference(left,right);
+        if(response<=100)return false;
+        var repeatRight=observer(mc,36,4);
+        var repeatLeft=observer(mc,12,4);
+        long variation=difference(left,repeatLeft)+difference(right,repeatRight);
+        return variation*8<Math.min(response,difference(repeatLeft,repeatRight));
     }
 
     // Measure whether an independently created renderer starts at frame zero
@@ -198,6 +211,8 @@ final class PoseRecorder {
     private byte[] encodeMotion() throws IOException {
         if(view)return MotionCurves.encode(frames,rotates,0,0,true);
         if(!moving) {
+            byte[] fine=MotionCurves.fineStatic(precise,rotates);
+            if(fine!=null)return fine;
             var single=new short[9][1][];
             for(int i=0;i<9;i++)single[i][0]=frames[i][0];
             return MotionCurves.encode(single,rotates,0,0);

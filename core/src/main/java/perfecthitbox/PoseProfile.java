@@ -7,7 +7,6 @@ import java.util.zip.*;
  * dimensions and angles. No executable expressions, textures or identifiers. */
 public final class PoseProfile {
     public static final int MAX_BYTES=30000, MAX_FACES=1024, FRAMES=9;
-    private static final double SCALE=4095;
     private static final double MISS=Double.POSITIVE_INFINITY;
     private final MotionCurves curves;
     private final double extent;
@@ -31,6 +30,10 @@ public final class PoseProfile {
         return encode(samples,width,height,true);
     }
     public static byte[] encode(Surface[] samples,double width,double height,boolean rotates) throws IOException {
+        var precise=new short[FRAMES][];
+        for(int i=0;i<FRAMES;i++)precise[i]=MotionCurves.fine(samples[i],width,height);
+        byte[] fine=MotionCurves.fineStatic(precise,rotates);
+        if(fine!=null)return fine;
         short[][][] values=new short[FRAMES][1][];
         for(int i=0;i<FRAMES;i++)values[i][0]=MotionCurves.quantize(samples[i],width,height);
         return MotionCurves.encode(values,rotates,0,0);
@@ -39,12 +42,12 @@ public final class PoseProfile {
         if(data.length>MAX_BYTES)throw new IOException("Payload size");
         try(var in=new DataInputStream(new BufferedInputStream(new InflaterInputStream(new ByteArrayInputStream(data))))){
             int format=in.readInt();
-            if(format!=0x50485034 && format!=0x50485035)throw new IOException("Unknown pose format");
+            if(format<0x50485034 || format>0x50485036)throw new IOException("Unknown pose format");
             boolean rotates=in.readBoolean();
             boolean view=in.readBoolean();
             int n=in.readUnsignedShort();
             if(n<1 || n>MAX_FACES)throw new IOException("Face count");
-            var curves=MotionCurves.read(in,n,format==0x50485035);
+            var curves=MotionCurves.read(in,n,format);
             if(view && curves.step==0)throw new IOException("Empty view profile");
             return new PoseProfile(curves,rotates,view);
         }
@@ -93,7 +96,7 @@ public final class PoseProfile {
             int x=Math.clamp((int)u,0,curves.count-2),y=Math.clamp((int)v,0,7);
             for(int i=0;i<2;i++)for(int j=0;j<2;j++){
                 short[] row=curves.paths[x+i],slot=curves.slots[y+j];
-                double w=(i==0?1-u+x:u-x)*(j==0?1-v+y:v-y)/SCALE;
+                double w=(i==0?1-u+x:u-x)*(j==0?1-v+y:v-y)/curves.scale;
                 for(int k=0;k<size;k++)xyz[k]+=w*row[slot[k]];
             }
             return Direct.first(local,new Surface(xyz,indices),MISS).map(Hit::distance).orElse(MISS);
@@ -103,7 +106,7 @@ public final class PoseProfile {
         short[] path=curves.paths[t/stride];
         int fract=t%stride;
         for(int i=0;i<FRAMES;i++) {
-            double w=hx[i%3]*vy[i/3]/SCALE;
+            double w=hx[i%3]*vy[i/3]/curves.scale;
             if(w==0)continue;
             short[] slot=curves.slots[i];
             if(fract==0){

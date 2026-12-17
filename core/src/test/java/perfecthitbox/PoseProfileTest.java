@@ -6,6 +6,71 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PoseProfileTest {
+    private static byte[] trajectory(int precision) throws IOException {
+        var buffer=new java.io.ByteArrayOutputStream();
+        try(var out=new java.io.DataOutputStream(new java.util.zip.DeflaterOutputStream(buffer))){
+            out.writeInt(0x50485036);
+            out.writeBoolean(true);out.writeBoolean(false);
+            out.writeShort(1);
+            out.writeByte(4);out.writeByte(1);out.writeByte(0);
+            out.writeShort(3);
+            out.writeByte(2);out.writeByte(1);out.writeByte(precision);
+            for(int start:new int[]{0,4096,1025}){
+                out.writeShort(start);
+                for(int i=1;i<=12;i++)out.writeShort(start==1025?1:0);
+            }
+            for(int i=0;i<9;i++)for(int id:new int[]{0,0,2,1,0,2,0,1,2})out.writeShort(i==0?id:0);
+        }
+        return buffer.toByteArray();
+    }
+
+    @Test void firstSampleRetainsLowBitsAndLaterDeltasUseRoundedBase() throws IOException {
+        var p=PoseProfile.read(trajectory(2));
+        var ray=new Ray(new Vec(.2,.2,1),new Vec(0,0,-1),2);
+        assertEquals(1-1025./4095,p.distance(ray,1,1,0,0,0,0,1),1e-8);
+        assertEquals(1-1028./4095,p.distance(ray,1,1,0,0,0,4,1),1e-8);
+        assertEquals(1-1072./4095,p.distance(ray,1,1,0,0,0,48,1),1e-8);
+        assertThrows(IOException.class,()->PoseProfile.read(trajectory(1)));
+        assertThrows(IOException.class,()->PoseProfile.read(trajectory(3)));
+    }
+
+    @Test void fineStaticCoordinatesDoNotExpandAnEdge() throws IOException {
+        double edge=1228.6/4095;
+        var face=new Surface(new double[]{0,0,0,edge,0,0,edge,1,0},new int[]{0,1,2});
+        Surface[] frames=new Surface[9];
+        Arrays.fill(frames,face);
+        var profile=PoseProfile.read(PoseProfile.encode(frames,1,1));
+        var outside=new Ray(new Vec(edge+.00005,.4,1),new Vec(0,0,-1),2);
+        var inside=new Ray(new Vec(edge-.00005,.4,1),new Vec(0,0,-1),2);
+        assertFalse(Double.isFinite(profile.distance(outside,1,1,0,0,0)));
+        assertEquals(1,profile.distance(inside,1,1,0,0,0),1e-6);
+        var large=PoseProfile.read(PoseProfile.encode(frames,.1,1));
+        assertEquals(1,large.distance(inside,.1,1,0,0,0),1e-6);
+    }
+
+    @Test void denseTrajectoriesRetainMotionWithinWireLimit() throws IOException {
+        int faces=256;
+        var frames=new short[PoseProfile.FRAMES][MotionCurves.TICKS][];
+        var random=new java.util.Random(42);
+        for(int tick=0;tick<MotionCurves.TICKS;tick++){
+            short[] row=new short[faces*9];
+            for(int j=0;j<row.length;j++){
+                int base=switch(j%9){case 3,7 -> 4095;default -> 0;};
+                if(tick>0)base+=(j%3==0?8190:0)+random.nextInt(3001)-1500;
+                row[j]=(short)base;
+            }
+            for(var angle:frames)angle[tick]=row;
+        }
+        byte[] bytes=MotionCurves.encode(frames,true,12,0);
+        assertTrue(bytes.length<=PoseProfile.MAX_BYTES);
+        var profile=PoseProfile.read(bytes);
+        assertTrue(profile.moving() && profile.followsAge());
+        assertTrue(profile.faces()>=faces/3 && profile.faces()<faces);
+        var ray=new Ray(new Vec(.25,.25,2),new Vec(0,0,-1),4);
+        assertEquals(2,profile.distance(ray,1,1,0,0,0,0,1),.001);
+        assertFalse(Double.isFinite(profile.distance(ray,1,1,0,0,0,12,1)));
+    }
+
     @Test void delayedCaptureDistinguishesAgeFromRelativeTime() throws IOException {
         short[][][] frames=new short[9][MotionCurves.TICKS][9];
         for(var angle:frames)for(int t=0;t<angle.length;t++){

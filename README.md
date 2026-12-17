@@ -1,10 +1,10 @@
-# Perfect Hitbox 0.5.8
+# Perfect Hitbox 0.5.12
 
 **Build sperimentale.** Minecraft Java 1.21.1, NeoForge 21.1.268 e Java 21.
 
-La 0.5.8 stima quali superfici siano esposte osservando i modelli più grandi da più angoli. Il calcolo avviene in background durante la creazione dei profili e mantiene il limite di 1.024 triangoli. La modifica si applica ai profili generati da questa build. I profili già presenti in cache restano invariati.
+La mod stima quali superfici sono esposte osservando i modelli più grandi da più angoli. Se l'animazione completa supera il limite di 30.000 byte, il generatore prova a mantenere in movimento le superfici più visibili. I modelli statici che rientrano nello spazio disponibile conservano più cifre delle coordinate. Il campionamento ripete la prova della telecamera per distinguere un cambio di prospettiva da una variazione casuale fra esemplari. La geometria può ancora perdere dettagli o movimento.
 
-Con una cache nuova, il server dedicato e quello integrato hanno superato il 99% per 216 tipi sui 232 misurabili delle 19 mod. Altri sei tipi non erano selezionabili e un modello aveva vertici non validi. Sono stati osservati quattro danni negli spazi vuoti. Il test client ha registrato un errore su 168.432 raggi. Questi risultati riguardano il pacchetto da 19 mod, distinto dalla prova con Cobblemon riportata più avanti.
+Con una cache nuova, server dedicato e integrato hanno raggiunto il 99% per 221 tipi su 232 misurabili nelle 19 mod, usando il medesimo riferimento fisso. Con una nuova acquisizione sono 222. Altri sei tipi non erano selezionabili e un modello aveva vertici non validi. Su 232 colpi negli spazi vuoti del riferimento, uno ha inflitto danno a Sea Serpent. Il client ha registrato un errore su 168.432 raggi. I 91 tipi precedenti hanno superato il 99% in entrambe le sequenze. Queste prove sono distinte da quella con Cobblemon riportata più avanti.
 
 ## Vedere le hitbox
 
@@ -32,10 +32,10 @@ La nuova cache viene generata al primo accesso autorizzato. La cartella preceden
 
 ## Installazione automatica
 
-Mettere una sola copia di `perfecthitbox-0.5.3.jar` nella cartella `mods` del server e del client. Rimuovere la versione precedente e il vecchio componente Midnight. Quest'ultimo è facoltativo e va solo nel client con Midnight 1.0.0. Per la normale generazione non servono file extra, comandi o argomenti JVM.
+Mettere una sola copia di `perfecthitbox-0.5.12.jar` nella cartella `mods` del server e del client. Rimuovere la versione precedente e il vecchio componente Midnight. Per la normale generazione non servono file extra, comandi o argomenti JVM.
 
 - **Giocatore singolo**. Entrare nel mondo. Il client locale prepara i dati mancanti mentre il server integrato continua la partita.
-- **Server dedicato**. Un amministratore fidato con privilegi di livello 4, la stessa mod e i modelli del modpack deve accedere una volta. Il server richiede i profili mancanti e li memorizza in `config/perfecthitbox/poses-v5`. Lasciare terminare la preparazione. Se l'amministratore si disconnette prima del termine, al prossimo accesso verranno richiesti i tipi mancanti. Il numero di profili riletti è nel log del server alla voce `Perfect Hitbox restored`.
+- **Server dedicato**. Un amministratore fidato con privilegi di livello 4, la stessa versione della mod e i modelli del modpack deve accedere una volta. Il server richiede i profili mancanti e li memorizza in `config/perfecthitbox/poses-v6`. I profili validi in `poses-v5` restano utilizzabili fino al primo aggiornamento autorizzato. Le varianti restano in `poses-v5/variants-v1`. Se l'amministratore si disconnette prima del termine, al prossimo accesso verranno richiesti i tipi mancanti. Il numero di profili riletti è nel log del server alla voce `Perfect Hitbox restored`.
 - **Solo server**. I giocatori possono entrare senza Perfect Hitbox se il resto del modpack lo consente. Si usano i dati della cache, i profili inclusi o le hitbox native. Un server senza dati del modello e senza alcun accesso amministrativo compatibile non può generare ogni profilo. Se il client manca la scatola e non invia un ID bersaglio, il server non trasforma il gesto del braccio in danno. F3+B rimane locale.
 - **Solo client**. Se il server non offre il canale di combattimento, rimane la selezione normale di Minecraft.
 - **Aggiornamenti**. La cache identifica il tipo e la versione della mod che ne possiede il namespace. Per cambi di sole risorse, modelli ridefiniti da altre mod o profili sospetti, a server spento spostare la cartella della cache fuori da config. I profili vecchi in `config/perfecthitbox-extra.bin.gz` e quelli integrati restano disponibili come riserva. La procedura opzionale di esportazione della 0.4.0 genera solo celle statiche.
@@ -46,7 +46,7 @@ Il client dell'amministratore crea entità temporanee e campiona il renderer su 
 
 Il server usa le proprie coordinate, la direzione accettata, le rotazioni del mob, le dimensioni, la portata e il tempo di osservazione. Ricostruisce la superficie quando serve e riutilizza la posa se le condizioni coincidono. Le traiettorie riconosciute come cicliche vengono ripetute. Una sequenza non ciclica si ferma all'ultimo campione. Per i multipart vengono verificate le parti effettive esposte dal server. Il primo blocco e il primo bersaglio hanno precedenza. Un secondo tentativo su un mob nello stesso tick viene rifiutato.
 
-L'ID dell'attacco è una proposta. La mod ricalcola l'intersezione sul server e lascia che Minecraft e le altre mod gestiscano danno, annullamenti e immunità. La sincronizzazione controlla privilegi e richiesta pendente per ID, limiti di dati, dimensioni e indici. Non sostituisce un profilo già caricato. Un amministratore autorizzato può comunque fornire geometria inesatta. Usare account di fiducia e un profilo client con le risorse previste.
+L'ID dell'attacco è una proposta. La mod ricalcola l'intersezione sul server e lascia che Minecraft e le altre mod gestiscano danno, annullamenti e immunità. La sincronizzazione controlla privilegi e richiesta pendente per ID, limiti di dati, dimensioni e indici. Solo i profili mancanti o della generazione precedente possono essere importati. Un amministratore autorizzato può comunque fornire geometria inesatta. Usare account di fiducia e un profilo client con le risorse previste.
 
 ## Limiti
 

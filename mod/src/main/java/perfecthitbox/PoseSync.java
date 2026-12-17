@@ -25,6 +25,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 public final class PoseSync {
     private static final org.slf4j.Logger LOG=LogUtils.getLogger();
     private static final Map<ResourceLocation,PoseProfile> poses=new HashMap<>();
+    private static final Set<ResourceLocation> legacy=new HashSet<>();
     private static final Map<ServerPlayer,Session> sessions=new WeakHashMap<>();
     private static final List<ResourceLocation> types=new ArrayList<>();
     private static final int MAX_FACES=500000;
@@ -35,11 +36,11 @@ public final class PoseSync {
         int next;
     }
     public record Request(ResourceLocation id) implements CustomPacketPayload {
-        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v1"));
+        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v2"));
         public Type<Request> type(){return TYPE;}
     }
     public record Response(ResourceLocation id,byte[] data) implements CustomPacketPayload {
-        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v1"));
+        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v2"));
         public Type<Response> type(){return TYPE;}
     }
     public static void register(PayloadRegistrar reg) {
@@ -60,27 +61,38 @@ public final class PoseSync {
         return directory.resolve(UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8))+".ph");
     }
     private static void clear(){
-        sessions.clear();types.clear();poses.clear();faces=units=0;Variants.clear();
+        sessions.clear();types.clear();poses.clear();legacy.clear();faces=units=0;Variants.clear();
     }
     @SubscribeEvent public static void stop(ServerStoppedEvent event){clear();}
     @SubscribeEvent public static void start(ServerStartedEvent event){
         clear();
-        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v5");
-        Variants.start(directory.resolve("variants-v1"));
+        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v6");
+        Path previous=directory.resolveSibling("poses-v5");
+        Variants.start(previous.resolve("variants-v1"));
         for(var type:BuiltInRegistries.ENTITY_TYPE) {
             if(!DefaultAttributes.hasSupplier(type))continue;
             var id=BuiltInRegistries.ENTITY_TYPE.getKey(type);
             types.add(id);
-            Path path=file(id);
-            if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))continue;
-            try(var in=Files.newInputStream(path)){
-                install(id,in.readNBytes(PoseProfile.MAX_BYTES+1));
-            }catch(IOException ex){LOG.warn("Ignoring cached pose for {}",id,ex);}
+            restore(id,file(id));
+        }
+        // Keep a valid older pose available until the first authorized
+        // refresh. Give the current generation priority in the memory budget.
+        for(var id:types){
+            if(!poses.containsKey(id) && restore(id,previous.resolve(file(id).getFileName())))
+                legacy.add(id);
         }
         // Prioritize types without any collision fallback beyond the native box.
         types.sort(Comparator.comparing(id->Melee.bundled(id.toString())));
         LOG.info("Perfect Hitbox restored {} automatic profiles",poses.size());
     }
+    private static boolean restore(ResourceLocation id,Path path){
+        if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))return false;
+        try(var in=Files.newInputStream(path)){
+            install(id,in.readNBytes(PoseProfile.MAX_BYTES+1));
+            return true;
+        }catch(IOException ex){LOG.warn("Ignoring cached pose for {}",id,ex);return false;}
+    }
+    private static boolean current(ResourceLocation id){return poses.containsKey(id) && !legacy.contains(id);}
     public static int size(){return poses.size();}
     static PoseProfile get(ResourceLocation id){return poses.get(id);}
     static int availableFaces(){return MAX_FACES-faces;}
@@ -96,7 +108,7 @@ public final class PoseSync {
         int quota=3;
         while(s.next<types.size() && quota>0) {
             var id=types.get(s.next++);
-            if(poses.containsKey(id))continue;
+            if(current(id))continue;
             s.pending.add(id);
             PacketDistributor.sendToPlayer(p,new Request(id));
             quota--;
@@ -104,14 +116,18 @@ public final class PoseSync {
     }
     private static void install(ResourceLocation id,byte[] bytes) throws IOException {
         var profile=PoseProfile.read(bytes);
-        if(faces+profile.faces()>MAX_FACES || units+profile.cost()>24000000)throw new IOException("Automatic profile budget exhausted");
-        poses.put(id,profile);faces+=profile.faces();units+=profile.cost();
+        var old=poses.get(id);
+        int nextFaces=faces+profile.faces()-(old==null?0:old.faces());
+        int nextUnits=units+profile.cost()-(old==null?0:old.cost());
+        if(nextFaces>MAX_FACES || nextUnits>24000000)throw new IOException("Automatic profile budget exhausted");
+        poses.put(id,profile);faces=nextFaces;units=nextUnits;
+        legacy.remove(id);
         Variants.trim();
     }
     private static void accept(ServerPlayer player,Response msg) {
         if(!authorized(player))return;
         Session session=sessions.get(player);
-        if(session==null || !session.pending.remove(msg.id()) || poses.containsKey(msg.id()))return;
+        if(session==null || !session.pending.remove(msg.id()) || current(msg.id()))return;
         try {
             install(msg.id(),msg.data());
             Files.createDirectories(directory);

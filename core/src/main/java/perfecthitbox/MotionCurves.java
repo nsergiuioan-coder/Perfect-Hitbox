@@ -12,15 +12,16 @@ public final class MotionCurves {
     static final int MAX_CURVES=8192;
     final int start,period,step,count;
     final boolean ageDriven;
+    final double scale;
     private final byte[][] schedule;
     final short[][] paths;
     final short[][] slots;
     final double extent;
-    private MotionCurves(int start,int period,int step,int count,short[][] paths,short[][] slots,double extent,boolean ageDriven,byte[][] schedule) {
+    private MotionCurves(int start,int period,int step,int count,short[][] paths,short[][] slots,int bound,double scale,boolean ageDriven,byte[][] schedule) {
         this.ageDriven=ageDriven;
         this.schedule=schedule;
         this.start=start;this.period=period;this.step=step;this.count=count;
-        this.paths=paths;this.slots=slots;this.extent=extent;
+        this.paths=paths;this.slots=slots;this.scale=scale;this.extent=bound/scale;
     }
     private record Key(short[] values) {
         public boolean equals(Object obj){return obj instanceof Key k && Arrays.equals(values,k.values);}
@@ -30,16 +31,32 @@ public final class MotionCurves {
         private OutsideBounds(){super("Extent");}
     }
     public static short[] quantize(Surface s,double width,double height) throws IOException {
+        return quantize(s,width,height,1);
+    }
+    public static short[] fine(Surface s,double width,double height) throws IOException {
+        try{return quantize(s,width,height,4);}
+        catch(OutsideBounds large){return null;}
+    }
+    private static short[] quantize(Surface s,double width,double height,int factor) throws IOException {
         if(s.faceCount()<1 || s.faceCount()>PoseProfile.MAX_FACES || !(width>0 && height>0))throw new IOException("Invalid geometry");
         short[] packed=new short[9*s.faceCount()];
         int i=0;
         for(int p:s.indices())for(int k=0;k<3;k++){
             double a=s.xyz()[3*p+k]/(k==1?height:width);
             if(!Double.isFinite(a))throw new IOException("Invalid coordinate");
-            if(Math.abs(a)>8)throw new OutsideBounds();
-            packed[i++]=(short)Math.round(a*4095);
+            if(Math.abs(a)*factor>8)throw new OutsideBounds();
+            packed[i++]=(short)Math.round(a*factor*4095);
         }
         return packed;
+    }
+    /** A smaller normalized model can use two extra bits in the same shorts. */
+    public static byte[] fineStatic(short[][] angles,boolean rotates) throws IOException {
+        var frames=new short[ANGLES][1][];
+        for(int i=0;i<ANGLES;i++){
+            if(angles[i]==null)return null;
+            frames[i][0]=angles[i];
+        }
+        return attempt(frames,rotates,0,0,false,false,null,0,0,1);
     }
     public static byte[] encode(short[][][] frames,boolean rotates,int start,int period) throws IOException {
         return encode(frames,rotates,start,period,false);
@@ -49,61 +66,135 @@ public final class MotionCurves {
     }
     public static byte[] encode(short[][][] frames,boolean rotates,int start,int period,boolean view,boolean ageDriven,byte[][] schedule) throws IOException {
         boolean moving=frames[0].length>1;
-        // Keep full precision whenever possible. A few bits of spatial precision
-        // are cheaper to lose than all temporal samples for a complex mesh.
-        int[][] trials=moving?new int[][]{{1,0},{2,0},{2,2},{4,0},{4,2},{4,3},{0,0}}:new int[][]{{0,0}};
+        if(moving){
+            int[][] trials=ageDriven && !view?
+                new int[][]{{1,0},{1,1},{1,2},{1,3},{2,0},{2,2},{4,0},{4,2},{4,3}}:
+                new int[][]{{1,0},{2,0},{2,2},{4,0},{4,2},{4,3}};
+            byte[] full=pack(frames,rotates,start,period,view,ageDriven,schedule,trials);
+            if(full!=null)return full;
+            if(!view && frames[0][0].length>=9*128){
+                byte[] smaller=reduceMotion(frames,rotates,start,period,ageDriven,schedule);
+                if(smaller!=null)return smaller;
+            }
+        }
+        byte[] stationary=pack(frames,rotates,start,period,false,false,null,new int[][]{{0,0},{0,2},{0,3}});
+        if(stationary==null)throw new IOException("Excessive trajectory data");
+        return stationary;
+    }
+
+    // Keep a consistent subset of the exterior across all angles and times.
+    // Only try this after the full mesh exhausted its temporal encodings.
+    private static byte[] reduceMotion(short[][][] frames,boolean rotates,int start,int period,
+                                       boolean ageDriven,byte[][] schedule) throws IOException {
+        short[] rest=frames[4][0];
+        int faces=rest.length/9;
+        double[] xyz=new double[rest.length];
+        int[] ix=new int[rest.length/3];
+        for(int i=0;i<rest.length;i++)xyz[i]=rest[i]/4095.;
+        for(int i=0;i<ix.length;i++)ix[i]=i;
+        var mesh=new Surface(xyz,ix);
+        var order=new FaceBudget(mesh,true);
+        for(int limit=faces*4/5;limit>=faces/3;limit=limit*4/5){
+            int[] selected=order.select(mesh,limit).indices();
+            Arrays.sort(selected);
+            var sample=new short[ANGLES][TICKS][9*limit];
+            for(int i=0;i<ANGLES;i++)for(int t=0;t<TICKS;t++){
+                short[] dst=sample[i][t],src=frames[i][t];
+                for(int j=0;j<selected.length;j+=3)
+                    System.arraycopy(src,3*selected[j],dst,3*j,9);
+            }
+            byte[] compact=pack(sample,rotates,start,period,false,ageDriven,schedule,new int[][]{{4,3}});
+            if(compact==null)continue;
+            byte[] finer=pack(sample,rotates,start,period,false,ageDriven,schedule,new int[][]{{1,0},{2,0},{2,2},{4,0},{4,2}});
+            return finer==null?compact:finer;
+        }
+        return null;
+    }
+    private static byte[] pack(short[][][] frames,boolean rotates,int start,int period,boolean view,
+                              boolean ageDriven,byte[][] schedule,int[][] trials) throws IOException {
         for(int[] trial:trials){
             int step=trial[0],shift=trial[1];
-            int ticks=step==0?1:1+(TICKS-1)/step;
-            int n=frames[0][0].length;
-            var dict=new LinkedHashMap<Key,Integer>();
-            var slots=new short[ANGLES][n];
-            for(int i=0;i<ANGLES;i++)for(int j=0;j<n;j++){
-                short[] values=new short[ticks];
-                for(int t=0;t<ticks;t++) {
-                    int value=frames[i][t*step][j];
-                    values[t]=(short)((value+((1<<shift)>>1))>>shift);
-                }
-                slots[i][j]=(short)(int)dict.computeIfAbsent(new Key(values),key->dict.size());
+            if(step>0 && shift>0 && !view){
+                byte[] anchored=attempt(frames,rotates,start,period,false,ageDriven,schedule,step,shift,2);
+                if(anchored!=null)return anchored;
             }
-            if(dict.size()>MAX_CURVES)continue;
-            var data=new ByteArrayOutputStream();
-            try(var out=new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(data)))){
-                out.writeInt(0x50485035);
-                out.writeBoolean(rotates);
-                out.writeBoolean(view && step!=0);
-                out.writeShort(n/9);
-                out.writeByte(step);out.writeByte(start);out.writeByte(period);
-                out.writeShort(dict.size());
-                out.writeByte(shift);
-                boolean age=ageDriven && !view && step!=0;
-                boolean useSchedule=schedule!=null && !age && !view && step!=0;
-                out.writeByte(age?1:useSchedule?2:0);
-                if(useSchedule){
-                    for(int gap=2;gap<=12;gap++){
-                        if(schedule[gap].length!=(TICKS-1)/gap)throw new IOException("Wrong phase count");
-                        out.write(schedule[gap]);
-                    }
-                }
-                for(Key key:dict.keySet()){
-                    int prev=0;
-                    for(short value:key.values){out.writeShort(value-prev);prev=value;}
-                }
-                // Adjacent angle samples often share the whole body. Zeros
-                // compress well even when the mesh exceeds the DEFLATE window.
-                for(int i=0;i<ANGLES;i++)for(int j=0;j<n;j++)
-                    out.writeShort(slots[i][j]-(i==0?0:slots[i-1][j]));
-            }
-            if(data.size()<=PoseProfile.MAX_BYTES)return data.toByteArray();
+            byte[] normal=attempt(frames,rotates,start,period,view,ageDriven,schedule,step,shift,0);
+            if(normal!=null)return normal;
         }
-        throw new IOException("Excessive trajectory data");
+        return null;
     }
-    static MotionCurves read(DataInputStream in,int n,boolean compact) throws IOException {
+
+    // Mode 1 increases static precision. Mode 2 preserves the first
+    // sample before reducing precision on the rest of the trajectory.
+    private static byte[] attempt(short[][][] frames,boolean rotates,int start,int period,boolean view,
+                                  boolean ageDriven,byte[][] schedule,int step,int shift,int mode) throws IOException {
+        int ticks=step==0?1:1+(TICKS-1)/step;
+        int n=frames[0][0].length;
+        var dict=new LinkedHashMap<Key,Integer>();
+        var slots=new short[ANGLES][n];
+        for(int i=0;i<ANGLES;i++)for(int j=0;j<n;j++){
+            short[] values=new short[ticks];
+            for(int t=0;t<ticks;t++) {
+                int value=frames[i][t*step][j];
+                values[t]=mode==2 && t==0?(short)value:(short)((value+((1<<shift)>>1))>>shift);
+            }
+            slots[i][j]=(short)(int)dict.computeIfAbsent(new Key(values),key->dict.size());
+        }
+        if(dict.size()>MAX_CURVES)return null;
+        var data=new ByteArrayOutputStream();
+        try(var out=new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(data)))){
+            out.writeInt(mode==0?0x50485035:0x50485036);
+            out.writeBoolean(rotates);
+            out.writeBoolean(view && step!=0);
+            out.writeShort(n/9);
+            out.writeByte(step);out.writeByte(start);out.writeByte(period);
+            out.writeShort(dict.size());
+            out.writeByte(shift);
+            boolean age=ageDriven && !view && step!=0;
+            boolean useSchedule=schedule!=null && !age && !view && step!=0;
+            out.writeByte(age?1:useSchedule?2:0);
+            if(mode!=0)out.writeByte(mode);
+            if(useSchedule){
+                for(int gap=2;gap<=12;gap++){
+                    if(schedule[gap].length!=(TICKS-1)/gap)throw new IOException("Wrong phase count");
+                    out.write(schedule[gap]);
+                }
+            }
+            for(Key key:dict.keySet()){
+                int prev=0;
+                for(int t=0;t<ticks;t++){
+                    int value=key.values[t];
+                    out.writeShort(value-prev);
+                    prev=mode==2 && t==0?(value+((1<<shift)>>1))>>shift:value;
+                }
+            }
+            // Adjacent angle samples often share the whole body. Zeros
+            // compress well even when the mesh exceeds the DEFLATE window.
+            for(int i=0;i<ANGLES;i++)for(int j=0;j<n;j++)
+                out.writeShort(slots[i][j]-(i==0?0:slots[i-1][j]));
+        }
+        if(data.size()<=PoseProfile.MAX_BYTES)return data.toByteArray();
+        // A slower compression pass is worthwhile only near the wire limit.
+        // It runs on detached samples, never during a combat query.
+        if(data.size()>PoseProfile.MAX_BYTES*1.1)return null;
+        var deflater=new Deflater(Deflater.BEST_COMPRESSION);
+        var retry=new ByteArrayOutputStream();
+        try(var raw=new InflaterInputStream(new ByteArrayInputStream(data.toByteArray()));
+            var packed=new DeflaterOutputStream(retry,deflater)){
+            raw.transferTo(packed);
+        }finally{deflater.end();}
+        return retry.size()<=PoseProfile.MAX_BYTES?retry.toByteArray():null;
+    }
+    static MotionCurves read(DataInputStream in,int n,int format) throws IOException {
+        boolean compact=format>=0x50485035;
         int step=in.readUnsignedByte(),start=in.readUnsignedByte(),period=in.readUnsignedByte(),size=in.readUnsignedShort();
         int shift=compact?in.readUnsignedByte():0;
         if(shift>3)throw new IOException("Invalid precision");
         int mode=compact?in.readUnsignedByte():start==12 && period==0?1:0;
         if(mode>2 || (compact && mode!=0 && step==0))throw new IOException("Invalid clock mode");
+        int precision=format==0x50485036?in.readUnsignedByte():0;
+        if(precision>2 || precision==1 && (step!=0 || shift!=0) || precision==2 && (step==0 || shift==0))
+            throw new IOException("Invalid precision mode");
         byte[][] schedule=null;
         if(mode==2){
             schedule=new byte[13][];
@@ -120,11 +211,13 @@ public final class MotionCurves {
         int bound=0;
         for(int j=0;j<size;j++){
             int value=0;
-            for(short[] path:paths){
+            for(int t=0;t<count;t++){
                 value=(short)(value+in.readShort());
-                int scaled=value<<shift;
+                boolean anchor=precision==2 && t==0;
+                int scaled=anchor?value:value<<shift;
+                if(anchor)value=(value+((1<<shift)>>1))>>shift;
                 if(Math.abs(scaled)>8*4095)throw new IOException("Trajectory outside bounds");
-                path[j]=(short)scaled;
+                paths[t][j]=(short)scaled;
                 bound=Math.max(bound,Math.abs(scaled));
             }
         }
@@ -135,7 +228,7 @@ public final class MotionCurves {
             slots[i][j]=(short)id;
         }
         if(in.read()!=-1 || bound==0 || bound>8*4095)throw new IOException("Invalid collision data");
-        return new MotionCurves(start,period,step,count,paths,slots,bound/4095.,mode==1,schedule);
+        return new MotionCurves(start,period,step,count,paths,slots,bound,precision==1?16380.:4095.,mode==1,schedule);
     }
     int phase(int elapsed,int firstUpdate) {
         if(step==0 || elapsed<=0)return 0;
