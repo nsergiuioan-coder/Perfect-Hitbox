@@ -134,6 +134,7 @@ public final class Melee {
         void reset(){if(path!=null)path.reset();if(remote!=null)remote.reset();}
         int tick,observers;
         float width,height;
+        double scale;
     }
 
     // sendChanges runs before the entity tick. Its position base is the last
@@ -145,8 +146,11 @@ public final class Melee {
             trail.reset();return;
         }
         int now=mob.getServer().getTickCount();
-        if(trail.tick+1!=now || trail.width!=mob.getBbWidth() || trail.height!=mob.getBbHeight())
+        double scale=PoseSync.scale(mob);
+        if(trail.tick+1!=now || trail.width!=mob.getBbWidth() || trail.height!=mob.getBbHeight() ||
+                trail.scale!=scale)
             trail.reset();
+        trail.scale=scale;
         trail.tick=now;
         trail.width=mob.getBbWidth();trail.height=mob.getBbHeight();
         Vec3 dest=tracker.getPositionBase();
@@ -163,7 +167,7 @@ public final class Melee {
         if(clock==null || !clock.observing)return null;
         var trail=trails.get(mob);
         if(trail==null || player.getServer().getTickCount()-trail.tick>1 ||
-            trail.width!=mob.getBbWidth() || trail.height!=mob.getBbHeight())return null;
+            trail.width!=mob.getBbWidth() || trail.height!=mob.getBbHeight() || trail.scale!=PoseSync.scale(mob))return null;
         if(frames!=null)return trail.remote==null?null:trail.remote.estimate(
             player.getServer().getTickCount(),clock.start,frames,mob.getX(),mob.getY(),mob.getZ(),mob.getBbWidth());
         return trail.path==null?null:trail.path.estimate(mob.tickCount,delay,clock.tracked,mob.getX(),mob.getY(),mob.getZ());
@@ -218,13 +222,15 @@ public final class Melee {
             boolean multipart=mob.isMultipartEntity();
             if(multipart && !canTargetBody(mob))return parts(mob,eye,direction,reach);
             if(!mob.isPickable())return null;
-            // Each normalized cell is constrained to +/-8 on each local axis.
             double width=mob.getBbWidth(),height=mob.getBbHeight();
-            double extent=12*Math.max(width,height)+reach;
-            if(eye.distanceToSqr(mob.position())>extent*extent)return null;
             var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
             String name=id.toString();
             var profile=Variants.lookup(mob,PoseSync.get(id));
+            if(profile!=null && profile.scaleField()>=0){
+                double scale=PoseSync.scale(mob);
+                if(!Double.isFinite(scale))profile=null;
+                else {width*=scale;height*=scale;}
+            }
             if(multipart && profile==null)return parts(mob,eye,direction,reach);
             if(profile!=null || PROFILES.contains(name)) {
                 Vec3 local=position==null?eye.subtract(mob.position()):eye.subtract(position.x(),position.y(),position.z());
@@ -298,8 +304,11 @@ public final class Melee {
         for(Entity e:player.serverLevel().getAllEntities()) {
             if(e==player || e instanceof PartEntity<?> || e.isRemoved() || !e.isAlive() || e.isSpectator())continue;
             if(e instanceof Mob m && !m.isMultipartEntity()){
-                double extent=(best==null?12:14)*Math.max(m.getBbWidth(),m.getBbHeight())+
-                        (best==null?reach:best.distance()+1);
+                // Never use visual dimensions as reach or as a movement allowance.
+                double scale=PoseSync.scale(m);
+                double factor=scale==1 || !Double.isFinite(scale)?(best==null?12:14):Math.max(14,23*scale);
+                double extent=factor*Math.max(m.getBbWidth(),m.getBbHeight())+
+                        (best==null?reach:best.distance())+(delay==NO_MATCH?0:1.25);
                 if(eye.distanceToSqr(e.position())>extent*extent)continue;
             }
             if(e.isPassengerOfSameVehicle(player) || e.isInvisibleTo(player))continue;

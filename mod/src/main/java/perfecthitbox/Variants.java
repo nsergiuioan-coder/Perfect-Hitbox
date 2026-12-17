@@ -95,7 +95,7 @@ public final class Variants {
     }
     private static void install(UUID key,byte[] bytes)throws IOException{
         var profile=PoseProfile.read(bytes);
-        if(profile.moving() || profile.faces()>PoseSync.availableFaces() || profile.cost()>PoseSync.availableUnits())
+        if(profile.scaleField()>=0 || profile.moving() || profile.faces()>PoseSync.availableFaces() || profile.cost()>PoseSync.availableUnits())
             throw new IOException("Variant outside budget");
         if(cache.containsKey(key))return;
         cache.put(key,profile);faces+=profile.faces();units+=profile.cost();trim();

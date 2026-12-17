@@ -25,6 +25,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 public final class PoseSync {
     private static final org.slf4j.Logger LOG=LogUtils.getLogger();
     private static final Map<ResourceLocation,PoseProfile> poses=new HashMap<>();
+    private static final Map<net.minecraft.world.entity.EntityType<?>,Integer> scaled=new IdentityHashMap<>();
     private static final Set<ResourceLocation> legacy=new HashSet<>();
     private static final Map<ServerPlayer,Session> sessions=new WeakHashMap<>();
     private static final List<ResourceLocation> types=new ArrayList<>();
@@ -36,11 +37,11 @@ public final class PoseSync {
         int next;
     }
     public record Request(ResourceLocation id) implements CustomPacketPayload {
-        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v2"));
+        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v3"));
         public Type<Request> type(){return TYPE;}
     }
     public record Response(ResourceLocation id,byte[] data) implements CustomPacketPayload {
-        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v2"));
+        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v3"));
         public Type<Response> type(){return TYPE;}
     }
     public static void register(PayloadRegistrar reg) {
@@ -62,14 +63,15 @@ public final class PoseSync {
     }
     private static void clear(){
         sessions.clear();types.clear();poses.clear();legacy.clear();faces=units=0;Variants.clear();
-        Transitions.clear();
+        Transitions.clear();scaled.clear();
     }
     @SubscribeEvent public static void stop(ServerStoppedEvent event){clear();}
     @SubscribeEvent public static void start(ServerStartedEvent event){
         clear();
-        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v6");
-        Path previous=directory.resolveSibling("poses-v5");
-        Variants.start(previous.resolve("variants-v1"));
+        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v7");
+        Path previous=directory.resolveSibling("poses-v6");
+        Path older=directory.resolveSibling("poses-v5");
+        Variants.start(older.resolve("variants-v1"));
         Transitions.start(directory.resolveSibling("transitions-v1"));
         for(var type:BuiltInRegistries.ENTITY_TYPE) {
             if(!DefaultAttributes.hasSupplier(type))continue;
@@ -80,7 +82,8 @@ public final class PoseSync {
         // Keep a valid older pose available until the first authorized
         // refresh. Give the current generation priority in the memory budget.
         for(var id:types){
-            if(!poses.containsKey(id) && restore(id,previous.resolve(file(id).getFileName())))
+            if(!poses.containsKey(id) && (restore(id,previous.resolve(file(id).getFileName())) ||
+                    restore(id,older.resolve(file(id).getFileName()))))
                 legacy.add(id);
         }
         // Prioritize types without any collision fallback beyond the native box.
@@ -97,6 +100,14 @@ public final class PoseSync {
     private static boolean current(ResourceLocation id){return poses.containsKey(id) && !legacy.contains(id);}
     public static int size(){return poses.size();}
     static PoseProfile get(ResourceLocation id){return poses.get(id);}
+    static double scale(net.minecraft.world.entity.Mob mob){
+        if(scaled.isEmpty())return 1;
+        var index=scaled.get(mob.getType());
+        if(index==null)return 1;
+        double vanilla=mob.getScale();
+        return UniformScale.residual(ModelScale.value(mob,index),mob.getBbWidth(),mob.getBbHeight(),
+                mob.getType().getWidth()*vanilla,mob.getType().getHeight()*vanilla);
+    }
     static int availableFaces(){return MAX_FACES-faces;}
     static int availableUnits(){return 24000000-units;}
     static boolean authorized(ServerPlayer player) {
@@ -123,6 +134,9 @@ public final class PoseSync {
         int nextUnits=units+profile.cost()-(old==null?0:old.cost());
         if(nextFaces>MAX_FACES || nextUnits>24000000)throw new IOException("Automatic profile budget exhausted");
         poses.put(id,profile);faces=nextFaces;units=nextUnits;
+        var type=BuiltInRegistries.ENTITY_TYPE.get(id);
+        if(profile.scaleField()>=0)scaled.put(type,profile.scaleField());
+        else scaled.remove(type);
         legacy.remove(id);
         Variants.trim();
     }

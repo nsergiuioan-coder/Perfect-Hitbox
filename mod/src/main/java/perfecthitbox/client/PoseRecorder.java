@@ -21,12 +21,42 @@ final class PoseRecorder {
     private int angle=-2,tick;
     private boolean moving,rotates=true,view,preserveSlots,rigid,clip;
     private Surface neutral;
+    private boolean bends;
+    private short[][] bodyFrames;
+    private int bodyIndex;
     private double width,height;
+    private int scaleField=-1,probe;
+    private UniformScale.Sample[] scales;
     private FaceBudget budget;
     private java.util.concurrent.CompletableFuture<FaceBudget> ranking;
     boolean waiting(){return ranking!=null && !ranking.isDone();}
     private static final class ChangedTopology extends IOException {}
-    PoseRecorder(Mob mob){prototype=mob;}
+    PoseRecorder(Mob mob){
+        prototype=mob;
+        if(ModelScale.canVary(mob))scales=new UniformScale.Sample[4];
+    }
+
+    // Sample one detached prototype per scheduling unit. Some renderers
+    // initialize their synchronized scale during the very first render.
+    private void measureScale(Minecraft mc){
+        try{
+            var m=(Mob)prototype.getType().create(mc.level);
+            m.tickCount=1;
+            m.moveTo(0,83,0,0,0);
+            m.yBodyRot=m.yBodyRotO=m.yHeadRot=m.yHeadRotO=0;
+            var mesh=ClickGeometry.captureProfile(mc,m,true);
+            var values=ModelScale.candidates(m);
+            if(values.isEmpty() || m.getBbWidth()!=prototype.getBbWidth() ||
+                    m.getBbHeight()!=prototype.getBbHeight() || mesh.faceCount()>16384){
+                scales=null;return;
+            }
+            scales[probe++]=new UniformScale.Sample(mesh,values);
+            if(probe==scales.length){
+                scaleField=UniformScale.infer(scales);
+                scales=null;
+            }
+        }catch(RuntimeException | LinkageError ignored){scales=null;}
+    }
 
     private short[] sample(Minecraft mc,int body,int key,int age) throws IOException {
         if(age==0 || current==null)current=(Mob)prototype.getType().create(mc.level);
@@ -39,6 +69,13 @@ final class PoseRecorder {
 
     private short[] record(Minecraft mc,Mob mob) throws IOException {
         Surface surface=ClickGeometry.captureProfile(mc,mob,preserveSlots);
+        if(scaleField>=0){
+            double scale=ModelScale.value(mob,scaleField);
+            if(!Double.isFinite(scale))throw new IOException("Scale lost during capture");
+            double[] xyz=surface.xyz().clone();
+            for(int i=0;i<xyz.length;i++)xyz[i]/=scale;
+            surface=new Surface(xyz,surface.indices());
+        }
         if(clip)surface=BoundedSurface.clip(surface,mob.getBbWidth(),mob.getBbHeight());
         if(neutral==null){
             neutral=surface;
@@ -71,6 +108,21 @@ final class PoseRecorder {
     }
 
     boolean advance(Minecraft mc) throws IOException {
+        if(bodyFrames!=null){
+            try{
+                int i=bodyIndex, yaw=(i%9)*40;
+                short[] v=sample(mc,yaw,(i/9)*3+1,0);
+                double rad=Math.toRadians(yaw),c=Math.cos(rad),s=Math.sin(rad);
+                for(int j=0;j<v.length;j+=3){
+                    long x=Math.round(c*v[j]+s*v[j+2]),z=Math.round(c*v[j+2]-s*v[j]);
+                    if(Math.abs(x)>32760 || Math.abs(z)>32760)throw new IOException("Body extent");
+                    v[j]=(short)x;v[j+2]=(short)z;
+                }
+                bodyFrames[i]=v;
+                return ++bodyIndex==bodyFrames.length;
+            }catch(IOException | RuntimeException failed){bodyFrames=null;return true;}
+        }
+        if(scales!=null){measureScale(mc);return false;}
         try{return step(mc);}
         catch(MotionCurves.OutsideBounds outside){
             if(clip)throw outside;
@@ -124,13 +176,25 @@ final class PoseRecorder {
                 turned+=Math.abs(-a[j+2]-b[j])+Math.abs(a[j]-b[j+2]);
             }
             rotates=fixed>=turned*.5;
+            bends=turned>4*a.length && turned<fixed;
             if(!moving && rotates)view=observerDependent(mc);
             angle=0;
         }else{
             frames[angle][tick]=view?observer(mc,tick,angle):sample(mc,0,angle,tick);
             if(++tick==(moving || view?MotionCurves.TICKS:1)){tick=0;angle++;}
         }
-        return angle==9 && (!moving || view);
+        if(angle!=9 || moving && !view)return false;
+        if(bends && rotates && !view && !clip && budget==null){
+            // Replace the head axis only if it has no measurable effect.
+            for(int i=0;i<9;i+=3){
+                var middle=frames[i+1][0];
+                if(difference(middle,frames[i][0])>middle.length ||
+                        difference(middle,frames[i+2][0])>middle.length)return true;
+            }
+            bodyFrames=new short[BodyRotation.COUNT][];
+            return false;
+        }
+        return true;
     }
 
     // A pose chosen independently for each entity can look like a response
@@ -200,6 +264,14 @@ final class PoseRecorder {
         return total;
     }
     byte[] encode() throws IOException {
+        var data=geometry();
+        return scaleField<0?data:PoseProfile.scaled(data,scaleField);
+    }
+    private byte[] geometry() throws IOException {
+        if(bodyFrames!=null){
+            byte[] articulated=BodyRotation.encode(bodyFrames);
+            if(articulated!=null)return articulated;
+        }
         if(!rigid){
             try{return encodeMotion();}
             catch(IOException tooLarge){

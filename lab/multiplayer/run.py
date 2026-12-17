@@ -142,7 +142,8 @@ def run_pair(a,launch,base,fixtures,mode):
             raise RuntimeError("Unexpected product JAR in disabled profile")
         save(out/(home.name+"-mods.json"),{f.name:sha(f)for f in mods.glob("*.jar")})
     if server_on:
-        target=game/"config/perfecthitbox/poses-v6"
+        generation="poses-v7" if a.cache.name=="poses-v7" else "poses-v6"
+        target=game/"config/perfecthitbox"/generation
         target.mkdir(parents=True)
         for f in a.profiles:shutil.copy(f,target)
         if a.transition_files:

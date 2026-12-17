@@ -6,6 +6,20 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PoseProfileTest {
+    @Test void scaleIndexRoundTripAndValidation() throws IOException {
+        var plain=trajectory(2);
+        assertEquals(-1,PoseProfile.read(plain).scaleField());
+        var data=PoseProfile.scaled(plain,254);
+        var profile=PoseProfile.read(data);
+        assertEquals(254,profile.scaleField());
+        var ray=new Ray(new Vec(.2,.2,1),new Vec(0,0,-1),2);
+        assertEquals(1-2*1025./4095,profile.distance(ray,2,2,0,0,0),1e-8);
+        assertThrows(IOException.class,()->PoseProfile.scaled(data,7));
+        assertThrows(IOException.class,()->PoseProfile.scaled(plain,255));
+        assertThrows(IOException.class,()->PoseProfile.scaled(plain,-1));
+        data[4]=(byte)255;
+        assertThrows(IOException.class,()->PoseProfile.read(data));
+    }
     private static byte[] trajectory(int precision) throws IOException {
         var buffer=new java.io.ByteArrayOutputStream();
         try(var out=new java.io.DataOutputStream(new java.util.zip.DeflaterOutputStream(buffer))){

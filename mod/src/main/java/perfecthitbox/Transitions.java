@@ -77,7 +77,7 @@ public final class Transitions {
     }
     private static PoseProfile decode(byte[] data)throws IOException{
         var profile=PoseProfile.read(data);
-        if(!profile.followsAge() || cache.size()>=LIMIT ||
+        if(profile.scaleField()>=0 || !profile.followsAge() || cache.size()>=LIMIT ||
            faces+profile.faces()>64000 || units+profile.cost()>4000000)
             throw new IOException("Invalid or over-budget transition profile");
         return profile;
@@ -93,7 +93,7 @@ public final class Transitions {
            mob.isPassenger() || mob.isMultipartEntity())return;
         var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
         var base=PoseSync.get(id);
-        if(base==null || !base.moving())return;
+        if(base==null || !base.moving() || base.scaleField()>=0)return;
         var obs=identify(mob,state(mob));
         tracked.put(mob,obs);
         String file=obs.key()+".ph";
@@ -144,7 +144,7 @@ public final class Transitions {
         }catch(IOException ex){LOG.warn("Cannot store transition profile",ex);}
     }
     static PoseProfile lookup(Mob mob,PoseProfile base,int elapsed,double head){
-        if(cache.isEmpty() || elapsed<0 || elapsed>=MotionCurves.TICKS ||
+        if(cache.isEmpty() || base.scaleField()>=0 || elapsed<0 || elapsed>=MotionCurves.TICKS ||
            Math.abs(head)>2 || Math.abs(mob.getXRot())>2)return base;
         var obs=tracked.get(mob);
         if(obs==null || state(mob)!=obs.state() || !cache.containsKey(obs.key()) ||

@@ -9,20 +9,28 @@ public final class PoseProfile {
     public static final int MAX_BYTES=30000, MAX_FACES=1024, FRAMES=9;
     private static final double MISS=Double.POSITIVE_INFINITY;
     private final MotionCurves curves;
+    private final BodyRotation body;
     private final double extent;
     private final boolean rotates,view;
+    private final int scaleField;
+    private static final int SCALE_HEADER=0x50485331;
     private record Sample(double head,double pitch,int time,Surface mesh) {}
     private volatile Sample previous;
     private final int[] indices;
     public static int yaw(int i){return (i%3-1)*45;}
     public static int pitch(int i){return (i/3-1)*35;}
 
-    private PoseProfile(MotionCurves curves,boolean rotates,boolean view) {
+    private PoseProfile(MotionCurves curves,boolean rotates,boolean view,int scaleField) {
+        this(curves,rotates,view,scaleField,null);
+    }
+    private PoseProfile(MotionCurves curves,boolean rotates,boolean view,int scaleField,BodyRotation body) {
+        this.body=body;
+        this.scaleField=scaleField;
         this.view=view;
         this.rotates=rotates;
         this.curves=curves;
-        this.extent=curves.extent;
-        indices=new int[curves.slots[0].length/3];
+        this.extent=body==null?curves.extent:8;
+        indices=new int[(body==null?curves.slots[0].length:body.size())/3];
         for(int i=0;i<indices.length;i++)indices[i]=i;
     }
 
@@ -38,10 +46,27 @@ public final class PoseProfile {
         for(int i=0;i<FRAMES;i++)values[i][0]=MotionCurves.quantize(samples[i],width,height);
         return MotionCurves.encode(values,rotates,0,0);
     }
+    /** A scaled profile carries only a field index. Its value must be read
+     * from the authoritative entity at the time of each collision query. */
+    public static byte[] scaled(byte[] encoded,int field) throws IOException {
+        if(field<0 || field>254 || encoded.length>MAX_BYTES-5 || read(encoded).scaleField()!=-1)
+            throw new IOException("Invalid scale binding");
+        return java.nio.ByteBuffer.allocate(encoded.length+5).putInt(SCALE_HEADER)
+            .put((byte)field).put(encoded).array();
+    }
+    public int scaleField(){return scaleField;}
     public static PoseProfile read(byte[] data) throws IOException {
         if(data.length>MAX_BYTES)throw new IOException("Payload size");
-        try(var in=new DataInputStream(new BufferedInputStream(new InflaterInputStream(new ByteArrayInputStream(data))))){
+        int field=-1,offset=0;
+        if(data.length>=5 && java.nio.ByteBuffer.wrap(data).getInt()==SCALE_HEADER){
+            field=Byte.toUnsignedInt(data[4]);
+            if(field==255)throw new IOException("Reserved scale field");
+            offset=5;
+        }
+        var source=new ByteArrayInputStream(data,offset,data.length-offset);
+        try(var in=new DataInputStream(new BufferedInputStream(new InflaterInputStream(source)))){
             int format=in.readInt();
+            if(format==BodyRotation.FORMAT)return new PoseProfile(null,true,false,field,BodyRotation.read(in));
             if(format<0x50485034 || format>SharedMotion.FORMAT)throw new IOException("Unknown pose format");
             boolean rotates=in.readBoolean();
             boolean view=in.readBoolean();
@@ -50,11 +75,11 @@ public final class PoseProfile {
             if(n<1 || n>MAX_FACES)throw new IOException("Face count");
             var curves=MotionCurves.read(in,n,format);
             if(view && curves.step==0)throw new IOException("Empty view profile");
-            return new PoseProfile(curves,rotates,view);
+            return new PoseProfile(curves,rotates,view,field);
         }
     }
-    public int cost(){return curves.cost();}
-    public boolean moving(){return !view && curves.step!=0;}
+    public int cost(){return body==null?curves.cost():body.cost();}
+    public boolean moving(){return body==null && !view && curves.step!=0;}
     /** Inferred by comparing independent first renders with continuous playback. */
     public boolean followsAge(){return moving() && curves.ageDriven;}
     public int faces(){return indices.length/3;}
@@ -84,6 +109,15 @@ public final class PoseProfile {
             near=Math.max(near,Math.min(l,h));
             far=Math.min(far,Math.max(l,h));
             if(near>far)return MISS;
+        }
+        if(body!=null){
+            Sample cached=previous;
+            if(cached==null || cached.head!=yaw || cached.pitch!=pitch){
+                Surface result=body.surface(yaw,weights(pitch,35),indices);
+                if(result==null)return MISS;
+                previous=cached=new Sample(yaw,pitch,0,result);
+            }
+            return Direct.first(local,cached.mesh,MISS).map(Hit::distance).orElse(MISS);
         }
         int t=curves.phase(elapsed,firstUpdate);
         Sample cached=previous;
