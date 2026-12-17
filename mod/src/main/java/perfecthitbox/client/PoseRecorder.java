@@ -11,6 +11,7 @@ final class PoseRecorder {
     private final Mob prototype;
     private final int state;
     private final DefaultGear gear;
+    private final ModelNames named;
     private Mob current;
     private final short[][][] frames=new short[9][MotionCurves.TICKS][];
     private final short[][] delayed=new short[4][];
@@ -43,19 +44,21 @@ final class PoseRecorder {
         this(mob,PoseBundle.NONE);
     }
     PoseRecorder(Mob mob,int state){
-        this(mob,state,null);
+        this(mob,state,null,null);
     }
-    PoseRecorder(Mob mob,int state,DefaultGear gear){
+    PoseRecorder(Mob mob,int state,DefaultGear gear,ModelNames named){
         prototype=mob;
         this.state=state;
         this.gear=gear;
+        this.named=named;
         if(state==PoseBundle.NONE && ModelScale.canVary(mob))scales=new UniformScale.Sample[4];
     }
     boolean canBranch(){return scaleField<0;}
     private Mob create(Minecraft mc) throws IOException {
         var m=(Mob)prototype.getType().create(mc.level);
         if(m==null || m.isAddedToLevel())throw new IOException("Missing detached prototype");
-        if(state!=PoseBundle.NONE && !(gear==null?ModelScale.enable(m,state):gear.apply(m)))
+        if(state!=PoseBundle.NONE && !(named!=null?ModelScale.setName(m,named.id(),named.name()):
+                gear!=null?gear.apply(m):ModelScale.enable(m,state)))
             throw new IOException("Unsupported state");
         return m;
     }

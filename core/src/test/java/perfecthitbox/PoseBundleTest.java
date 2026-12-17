@@ -3,6 +3,8 @@ package perfecthitbox;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.List;
+import perfecthitbox.PoseBundle.Encoded;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -91,7 +93,7 @@ class PoseBundleTest {
 
     @Test void rejectsInvalidSelectorsLengthsAndTruncation() throws IOException {
         byte[] base=plain(),valid=wire(base,0,base);
-        for(int selector:new int[]{PoseBundle.NONE,-2,511,512,65535}){
+        for(int selector:new int[]{PoseBundle.NONE,-2,511,767,1023,1279,65535}){
             assertThrows(IOException.class,()->PoseBundle.pack(base,selector,base));
             assertThrows(IOException.class,()->PoseBundle.read(wire(base,selector,base)));
         }
@@ -115,5 +117,87 @@ class PoseBundleTest {
             assertThrows(IOException.class,()->PoseBundle.read(wire(base,0,invalid)));
         }
         assertThrows(IOException.class,()->PoseBundle.pack(new byte[3],PoseBundle.NONE,null));
+    }
+
+    @Test void newSelectorsAndLegacyConstructorsRoundTrip() throws IOException {
+        byte[] base=plain(),alt=animated();
+        assertArrayEquals(base,PoseBundle.packMany(base,List.of()));
+        for(int selector:new int[]{512,766,768,1022}){
+            var pair=PoseBundle.read(PoseBundle.pack(base,selector,alt));
+            assertEquals(selector,pair.selector());
+            assertEquals(0,pair.equipment());
+            assertEquals(pair,new PoseBundle(pair.base(),selector,pair.alternate()));
+        }
+        for(int selector:new int[]{PoseBundle.EQUIPMENT,1024,1278}){
+            var pair=PoseBundle.read(PoseBundle.packMany(base,List.of(new Encoded(selector,-9,alt))));
+            assertEquals(selector,pair.selector());
+            assertEquals(-9,pair.equipment());
+            assertEquals(pair,new PoseBundle(pair.base(),selector,pair.alternate(),-9));
+            assertThrows(IOException.class,()->PoseBundle.pack(base,selector,alt));
+        }
+    }
+
+    @Test void preservesOrderAndCountsEveryChoiceWithoutCopyingOnLookup() throws IOException {
+        byte[] base=plain(),alt=animated();
+        var choices=List.of(new Encoded(PoseBundle.EQUIPMENT,33,alt),
+                new Encoded(PoseBundle.TEXT+5,7,base),new Encoded(PoseBundle.TEXT+5,8,alt));
+        for(int count=2;count<=3;count++){
+            byte[] wire=PoseBundle.packMany(base,choices.subList(0,count));
+            var bundle=PoseBundle.read(wire);
+            assertEquals(count,bundle.choices().size());
+            assertSame(bundle.choices(),bundle.choices());
+            assertThrows(UnsupportedOperationException.class,()->bundle.choices().clear());
+            assertSame(bundle.base(),bundle.select(false));
+            assertSame(bundle.choices().getFirst().profile(),bundle.select(true));
+            assertSame(bundle.select(true),bundle.alternate());
+            assertEquals(PoseBundle.EQUIPMENT,bundle.selector());
+            assertEquals(33,bundle.equipment());
+            int faces=bundle.base().faces(),cost=bundle.base().cost();
+            for(int i=0;i<count;i++){
+                var choice=bundle.choices().get(i);
+                var expected=choices.get(i);
+                assertEquals(expected.selector(),choice.selector());
+                assertEquals(expected.key(),choice.key());
+                var profile=PoseProfile.read(expected.data());
+                assertEquals(profile.moving(),choice.profile().moving());
+                faces+=profile.faces();
+                cost+=profile.cost();
+            }
+            assertEquals(faces,bundle.faces());
+            assertEquals(cost,bundle.cost());
+        }
+    }
+
+    @Test void rejectsExcessDuplicateAndInvalidChoices() throws IOException {
+        byte[] base=plain();
+        var first=new Encoded(PoseBundle.FALSE_FLAG+1,0,base);
+        var second=new Encoded(PoseBundle.INT_LOW+1,0,base);
+        var third=new Encoded(PoseBundle.BABY,0,base);
+        var fourth=new Encoded(PoseBundle.EQUIPMENT,1,base);
+        assertThrows(IOException.class,()->PoseBundle.packMany(base,List.of(first,second,third,fourth)));
+        assertThrows(IOException.class,()->PoseBundle.packMany(base,List.of(first,second,first)));
+        assertThrows(IOException.class,()->PoseBundle.packMany(base,List.of(fourth,fourth)));
+        assertThrows(IOException.class,()->PoseBundle.packMany(base,List.of(first,new Encoded(3,77,base))));
+        assertThrows(IOException.class,()->PoseBundle.packMany(base,List.of(first,new Encoded(1024,0,base))));
+        byte[] scaled=PoseProfile.scaled(base,3);
+        assertThrows(IOException.class,()->PoseBundle.packMany(base,List.of(first,new Encoded(3,0,scaled))));
+        byte[] multi=PoseBundle.packMany(base,List.of(first,second,third));
+        assertEquals(16+4*base.length,multi.length);
+        assertEquals(120016,PoseBundle.MAX_BYTES);
+        assertThrows(IOException.class,()->PoseBundle.pack(multi,1,base));
+        assertThrows(IOException.class,()->PoseBundle.read(wire(base,1,multi)));
+        var duplicate=ByteBuffer.wrap(multi.clone()).putShort(14,(short)first.selector()).array();
+        assertThrows(IOException.class,()->PoseBundle.read(duplicate));
+        for(int length:new int[]{0,30001,65535}){
+            var corrupt=ByteBuffer.wrap(multi.clone()).putShort(12,(short)length).array();
+            assertThrows(IOException.class,()->PoseBundle.read(corrupt));
+        }
+        var keyed=PoseBundle.packMany(base,List.of(fourth,second));
+        for(int length=4;length<20;length++){
+            var truncated=Arrays.copyOf(keyed,length);
+            assertThrows(IOException.class,()->PoseBundle.read(truncated));
+        }
+        ByteBuffer.wrap(keyed).putLong(8,0);
+        assertThrows(IOException.class,()->PoseBundle.read(keyed));
     }
 }

@@ -36,31 +36,32 @@ public final class PoseSync {
     private static final int MAX_FACES=500000;
     private static int faces,units;
     private static Path directory;
-    // Both chunks fit within 30,008 bytes including their four-byte header.
+    // At most four chunks, 30,008 bytes each including the header.
     // The ticket identifies exactly one request. Only the server maps tickets
     // to entity types, and only on the connection that received that request.
-    private static final int CHUNK=PoseBundle.MAX_BYTES/2;
-    private static final int SINGLE=0,FIRST=1,LAST=2;
+    private static final int CHUNK=PoseSegments.CHUNK;
     private static int nextTicket;
-    private record Prefix(int ticket,int tick,byte[] data){}
     private static class Session {
         final Map<Integer,ResourceLocation> pending=new HashMap<>();
-        Prefix prefix;
+        PoseSegments prefix;
         int next;
     }
     public record Request(ResourceLocation id,int ticket) implements CustomPacketPayload {
-        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v5"));
+        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v6"));
         public Type<Request> type(){return TYPE;}
     }
     public record Response(int header,byte[] data) implements CustomPacketPayload {
-        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v5"));
+        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v6"));
         public Type<Response> type(){return TYPE;}
         public static List<Response> parts(Request request,byte[] bytes){
             if(bytes.length==0 || bytes.length>PoseBundle.MAX_BYTES)throw new IllegalArgumentException("Invalid pose size");
-            int header=request.ticket()<<2;
-            if(bytes.length<=CHUNK)return List.of(new Response(header|SINGLE,bytes));
-            return List.of(new Response(header|FIRST,Arrays.copyOf(bytes,CHUNK)),
-                    new Response(header|LAST,Arrays.copyOfRange(bytes,CHUNK,bytes.length)));
+            var parts=new ArrayList<Response>(4);
+            for(int offset=0;offset<bytes.length;offset+=CHUNK){
+                int end=Math.min(offset+CHUNK,bytes.length);
+                int header=PoseSegments.header(request.ticket(),offset/CHUNK,end<bytes.length);
+                parts.add(new Response(header,bytes.length<=CHUNK?bytes:Arrays.copyOfRange(bytes,offset,end)));
+            }
+            return parts;
         }
     }
     public static void register(PayloadRegistrar reg) {
@@ -97,7 +98,8 @@ public final class PoseSync {
     @SubscribeEvent public static void stop(ServerStoppedEvent event){clear();}
     @SubscribeEvent public static void start(ServerStartedEvent event){
         clear();
-        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v10");
+        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v11");
+        Path previousGeneration=directory.resolveSibling("poses-v10");
         Path last=directory.resolveSibling("poses-v9");
         Path recent=directory.resolveSibling("poses-v8");
         Path prior=directory.resolveSibling("poses-v7");
@@ -114,7 +116,8 @@ public final class PoseSync {
         // Keep a valid older pose available until the first authorized
         // refresh. Give the current generation priority in the memory budget.
         for(var id:types){
-            if(!poses.containsKey(id) && (restore(id,last.resolve(file(id).getFileName())) ||
+            if(!poses.containsKey(id) && (restore(id,previousGeneration.resolve(file(id).getFileName())) ||
+                    restore(id,last.resolve(file(id).getFileName())) ||
                     restore(id,recent.resolve(file(id).getFileName())) ||
                     restore(id,prior.resolve(file(id).getFileName())) ||
                     restore(id,previous.resolve(file(id).getFileName())) ||
@@ -141,11 +144,17 @@ public final class PoseSync {
     static PoseProfile get(ResourceLocation id,Mob mob){
         var bundle=poses.get(id);
         if(bundle==null)return null;
-        if(bundle.selector()==PoseBundle.EQUIPMENT){
-            try{return bundle.select(EquipmentKey.of(mob)==bundle.equipment());}
-            catch(RuntimeException | LinkageError unavailable){return bundle.base();}
+        for(int i=0;i<bundle.choices().size();i++){
+            var choice=bundle.choices().get(i);
+            int selector=choice.selector();
+            try{
+                boolean matches=selector==PoseBundle.EQUIPMENT?EquipmentKey.of(mob)==choice.key():
+                    selector>=PoseBundle.TEXT?ModelScale.nameKey(mob,selector-PoseBundle.TEXT)==choice.key():
+                    ModelScale.flag(mob,selector);
+                if(matches)return choice.profile();
+            }catch(RuntimeException | LinkageError unavailable){return bundle.base();}
         }
-        return bundle.select(bundle.alternate()!=null && ModelScale.flag(mob,bundle.selector()));
+        return bundle.base();
     }
     static double scale(Mob mob){
         if(scaled.isEmpty())return 1;
@@ -171,12 +180,12 @@ public final class PoseSync {
             return;
         }
         Session s=sessions.computeIfAbsent(p.connection,key->new Session());
-        if(s.prefix!=null && p.serverLevel().getServer().getTickCount()-s.prefix.tick()>100){
+        if(s.prefix!=null && s.prefix.expired(p.serverLevel().getServer().getTickCount())){
             s.pending.remove(s.prefix.ticket());
             s.prefix=null;
         }
         int quota=3;
-        while(s.next<types.size() && quota>0 && nextTicket<0x3fffffff) {
+        while(s.next<types.size() && quota>0 && nextTicket<PoseSegments.MAX_TICKET) {
             var id=types.get(s.next++);
             if(current(id))continue;
             int ticket=++nextTicket;
@@ -202,25 +211,24 @@ public final class PoseSync {
         if(!authorized(player)){sessions.remove(player.connection);return;}
         Session session=sessions.get(player.connection);
         if(session==null)return;
-        int ticket=msg.header()>>>2,part=msg.header()&3;
+        int ticket=PoseSegments.ticket(msg.header());
         var id=session.pending.get(ticket);
         if(id==null)return;
-        byte[] bytes=msg.data();
-        Prefix prefix=session.prefix;
+        byte[] bytes;
+        var prefix=session.prefix;
         if(prefix!=null && prefix.ticket()!=ticket)return;
         int now=player.serverLevel().getServer().getTickCount();
-        if(part==FIRST && prefix==null && bytes.length==CHUNK && !current(id)){
-            session.prefix=new Prefix(ticket,now,bytes);
-            return;
-        }
+        if(prefix==null)prefix=new PoseSegments(ticket,now);
+        try{
+            if(current(id))bytes=null;
+            else{
+                bytes=prefix.accept(msg.header(),now,msg.data());
+                if(bytes==null){session.prefix=prefix;return;}
+            }
+        }catch(IOException invalid){bytes=null;}
         session.pending.remove(ticket);
         session.prefix=null;
-        if(current(id) || bytes.length==0 || bytes.length>CHUNK)return;
-        if(part==LAST && prefix!=null && now-prefix.tick()<=100){
-            byte[] joined=Arrays.copyOf(prefix.data(),CHUNK+bytes.length);
-            System.arraycopy(bytes,0,joined,CHUNK,bytes.length);
-            bytes=joined;
-        }else if(part!=SINGLE || prefix!=null)return;
+        if(bytes==null)return;
         try {
             install(id,bytes);
             Files.createDirectories(directory);

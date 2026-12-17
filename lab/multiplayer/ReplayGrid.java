@@ -25,9 +25,9 @@ public class ReplayGrid {
             var t=line.split("\\t");
             if(!profiles.containsKey(t[3]))profiles.put(t[3],PoseBundle.read(Files.readAllBytes(Path.of(args[0],t[3]))));
             var bundle=profiles.get(t[3]);
-            boolean alt=bundle.selector()==PoseBundle.EQUIPMENT
-                ? bundle.equipment()==Long.parseLong(t[4]) : Boolean.parseBoolean(t[4]);
-            var p=bundle.select(alt);
+            int choice=Integer.parseInt(t[4]);
+            boolean alt=choice>=0;
+            var p=alt?bundle.choices().get(choice).profile():bundle.base();
             int id=Integer.parseInt(t[5]),age=Integer.parseInt(t[6])-1;
             double w=(float)Double.parseDouble(t[7]),h=(float)Double.parseDouble(t[8]);
             double yaw=Double.parseDouble(t[9]),head=Double.parseDouble(t[10])-yaw,pitch=Double.parseDouble(t[11]);

@@ -52,7 +52,7 @@ public final class AutoPose {
     }
     public static void request(PoseSync.Request request) {
         var id=request.id();
-        if(request.ticket()>0 && request.ticket()<=0x3fffffff && connected() &&
+        if(request.ticket()>0 && request.ticket()<=PoseSegments.MAX_TICKET && connected() &&
                 BuiltInRegistries.ENTITY_TYPE.containsKey(id) && seen.add(id))queue.add(request);
     }
 

@@ -2,87 +2,167 @@ package perfecthitbox;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 
-/** One base profile and at most one alternate, chosen by authoritative
- * entity state. An unpaired profile retains its original wire format. */
-public record PoseBundle(PoseProfile base,int selector,PoseProfile alternate,long equipment) {
-    public static final int EQUIPMENT=511;
+/** A base profile and ordered alternatives selected from authoritative state.
+ * Plain profiles and single-alternative PHX1 entries retain their wire format. */
+public record PoseBundle(PoseProfile base,List<Choice> choices) {
+    public static final int NONE=-1, BABY=255, BYTE_FLAG=256, LAST_BYTE_FLAG=BYTE_FLAG+254;
+    public static final int EQUIPMENT=511, FALSE_FLAG=512, INT_LOW=768, TEXT=1024;
+    public static final int MAX_CHOICES=3, MAX_BYTES=4*PoseProfile.MAX_BYTES+16;
+    private static final int PAIR=0x50485831, MULTI=0x50485832, THIRD=0x8000;
+
+    public record Choice(int selector,long key,PoseProfile profile) {}
+    public record Encoded(int selector,long key,byte[] data) {}
+
+    public PoseBundle {
+        if(base==null || choices==null || choices.size()>MAX_CHOICES ||
+                (!choices.isEmpty() && base.scaleField()>=0))
+            throw new IllegalArgumentException("Invalid pose bundle");
+        choices=List.copyOf(choices);
+        for(int i=0;i<choices.size();i++){
+            Choice c=choices.get(i);
+            if(!valid(c.selector,c.key) || c.profile==null || c.profile.scaleField()>=0)
+                throw new IllegalArgumentException("Invalid pose choice");
+            for(int j=0;j<i;j++){
+                Choice other=choices.get(j);
+                if(c.selector==other.selector && c.key==other.key)
+                    throw new IllegalArgumentException("Duplicate pose choice");
+            }
+        }
+    }
+
+    public PoseBundle(PoseProfile base,int selector,PoseProfile alternate,long equipment){
+        this(base,selector==NONE && alternate==null && equipment==0 ? List.of() :
+                List.of(new Choice(selector,equipment,alternate)));
+    }
     public PoseBundle(PoseProfile base,int selector,PoseProfile alternate){
         this(base,selector,alternate,0);
     }
-    public static final int NONE=-1, BABY=255, BYTE_FLAG=256, LAST_BYTE_FLAG=BYTE_FLAG+254;
-    public static final int MAX_BYTES=2*PoseProfile.MAX_BYTES+8;
-    private static final int MAGIC=0x50485831, HEADER=8; // PHX1
 
-    public PoseBundle {
-        if(base==null || (selector==EQUIPMENT)!=(equipment!=0) || (alternate==null ? selector!=NONE :
-                (!validSelector(selector) && selector!=EQUIPMENT) || base.scaleField()>=0 || alternate.scaleField()>=0))
-            throw new IllegalArgumentException("Invalid pose bundle");
+    public int selector(){return choices.isEmpty()?NONE:choices.getFirst().selector;}
+    public long equipment(){return choices.isEmpty()?0:choices.getFirst().key;}
+    public PoseProfile alternate(){return choices.isEmpty()?null:choices.getFirst().profile;}
+    public PoseProfile select(boolean flag){return flag && !choices.isEmpty()?alternate():base;}
+    public int faces(){
+        int total=base.faces();
+        for(Choice c:choices)total+=c.profile.faces();
+        return total;
+    }
+    public int cost(){
+        int total=base.cost();
+        for(Choice c:choices)total+=c.profile.cost();
+        return total;
     }
 
-    private static boolean validSelector(int selector){
-        return selector>=0 && selector<=LAST_BYTE_FLAG;
+    private static boolean keyed(int selector){
+        return selector==EQUIPMENT || (selector>=TEXT && selector<=TEXT+254);
+    }
+    private static boolean valid(int selector,long key){
+        return selector>=0 && selector<=TEXT+254 && selector!=FALSE_FLAG+255 &&
+                selector!=INT_LOW+255 && keyed(selector)==(key!=0);
     }
 
-    public PoseProfile select(boolean flag){return flag && alternate!=null ? alternate : base;}
-    public int faces(){return base.faces()+(alternate==null?0:alternate.faces());}
-    public int cost(){return base.cost()+(alternate==null?0:alternate.cost());}
-
-    private static boolean bundled(byte[] bytes){
-        return bytes.length>=4 && ByteBuffer.wrap(bytes).getInt()==MAGIC;
+    private static int format(byte[] data){
+        return data.length<4?0:ByteBuffer.wrap(data).getInt();
     }
 
     private static PoseProfile profile(byte[] bytes,boolean paired) throws IOException {
-        if(bytes==null || bytes.length==0 || bytes.length>PoseProfile.MAX_BYTES || bundled(bytes))
+        if(bytes==null || bytes.length==0 || bytes.length>PoseProfile.MAX_BYTES)
             throw new IOException("Invalid pose payload");
+        int tag=format(bytes);
+        if(tag==PAIR || tag==MULTI)throw new IOException("Nested pose bundle");
         PoseProfile profile=PoseProfile.read(bytes);
         if(paired && profile.scaleField()>=0)throw new IOException("Scaled pose in bundle");
         return profile;
     }
 
+    private static PoseProfile take(ByteBuffer in,int size) throws IOException {
+        if(size<=0 || size>PoseProfile.MAX_BYTES || size>in.remaining())
+            throw new IOException("Invalid pose length");
+        byte[] bytes=new byte[size];
+        in.get(bytes);
+        return profile(bytes,true);
+    }
+
+    /** PHX2 stores the third-choice flag in the high bit of the base length.
+     * Each selector is followed by its optional key and, except for the last
+     * choice, the payload length. All profile bytes follow the header. */
     public static PoseBundle read(byte[] wire) throws IOException {
         if(wire==null || wire.length>MAX_BYTES)throw new IOException("Invalid bundle size");
-        if(!bundled(wire))return new PoseBundle(profile(wire,false),NONE,null);
-        if(wire.length<HEADER)throw new IOException("Truncated bundle header");
+        int tag=format(wire);
+        if(tag!=PAIR && tag!=MULTI)return new PoseBundle(profile(wire,false),NONE,null);
+        if(wire.length<8)throw new IOException("Truncated bundle header");
         ByteBuffer in=ByteBuffer.wrap(wire);
-        int selector=Short.toUnsignedInt(in.getShort(4));
-        int size=Short.toUnsignedInt(in.getShort(6));
-        int start=selector==EQUIPMENT?HEADER+Long.BYTES:HEADER;
-        int remaining=wire.length-start-size;
-        if((!validSelector(selector) && selector!=EQUIPMENT) || size==0 || size>PoseProfile.MAX_BYTES ||
-                remaining<=0 || remaining>PoseProfile.MAX_BYTES)
-            throw new IOException("Invalid bundle header");
-        long equipment=selector==EQUIPMENT?in.getLong(HEADER):0;
-        if(selector==EQUIPMENT && equipment==0)throw new IOException("Missing equipment key");
-        PoseProfile base=profile(Arrays.copyOfRange(wire,start,start+size),true);
-        PoseProfile alternate=profile(Arrays.copyOfRange(wire,start+size,wire.length),true);
-        return new PoseBundle(base,selector,alternate,equipment);
+        in.position(4);
+        int first=Short.toUnsignedInt(in.getShort());
+        int count=tag==PAIR?1:((first&THIRD)==0?2:3);
+        int size=tag==PAIR?Short.toUnsignedInt(in.getShort()):first&~THIRD;
+        int[] selectors=new int[count],lengths=new int[count];
+        long[] keys=new long[count];
+        try{
+            for(int i=0;i<count;i++){
+                selectors[i]=tag==PAIR?first:Short.toUnsignedInt(in.getShort());
+                if(keyed(selectors[i]))keys[i]=in.getLong();
+                checkChoice(selectors[i],keys[i],selectors,keys,i);
+                if(i<count-1)lengths[i]=Short.toUnsignedInt(in.getShort());
+            }
+        }catch(java.nio.BufferUnderflowException ex){
+            throw new IOException("Truncated bundle header",ex);
+        }
+        PoseProfile base=take(in,size);
+        var choices=new ArrayList<Choice>(count);
+        for(int i=0;i<count;i++){
+            int length=i==count-1?in.remaining():lengths[i];
+            choices.add(new Choice(selectors[i],keys[i],take(in,length)));
+        }
+        return new PoseBundle(base,choices);
+    }
+
+    private static void checkChoice(int selector,long key,int[] selectors,long[] keys,int index) throws IOException {
+        if(!valid(selector,key))throw new IOException("Invalid selector or key");
+        for(int i=0;i<index;i++)
+            if(selectors[i]==selector && keys[i]==key)throw new IOException("Duplicate pose choice");
     }
 
     public static byte[] packEquipment(byte[] base,long equipment,byte[] alternate) throws IOException {
-        profile(base,true);
-        profile(alternate,true);
-        int size=HEADER+Long.BYTES+base.length+alternate.length;
-        if(equipment==0 || size>MAX_BYTES)throw new IOException("Invalid equipment pair");
-        return ByteBuffer.allocate(size).putInt(MAGIC).putShort((short)EQUIPMENT)
-            .putShort((short)base.length).putLong(equipment).put(base).put(alternate).array();
+        return packMany(base,List.of(new Encoded(EQUIPMENT,equipment,alternate)));
     }
 
-    /** Selectors 0..254 identify synchronized booleans, BABY is the server's
-     * baby state, and 256..510 select bit zero of a synchronized byte at
-     * index selector - BYTE_FLAG. NONE requires an absent alternate. */
     public static byte[] pack(byte[] base,int selector,byte[] alternate) throws IOException {
-        if(alternate==null){
-            if(selector!=NONE)throw new IOException("Missing alternate");
-            profile(base,false);
-            return base;
+        if(alternate==null && selector==NONE)return packMany(base,List.of());
+        return packMany(base,List.of(new Encoded(selector,0,alternate)));
+    }
+
+    public static byte[] packMany(byte[] base,List<Encoded> alternatives) throws IOException {
+        if(alternatives==null || alternatives.size()>MAX_CHOICES)throw new IOException("Invalid choice count");
+        int count=alternatives.size();
+        profile(base,count!=0);
+        if(count==0)return base;
+        int size=base.length+(count==1?8:4+4*count);
+        int[] selectors=new int[count];
+        long[] keys=new long[count];
+        for(int i=0;i<count;i++){
+            Encoded c=alternatives.get(i);
+            if(c==null)throw new IOException("Missing pose choice");
+            checkChoice(c.selector,c.key,selectors,keys,i);
+            selectors[i]=c.selector;
+            keys[i]=c.key;
+            profile(c.data,true);
+            size+=c.data.length+(keyed(c.selector)?Long.BYTES:0);
         }
-        if(!validSelector(selector))throw new IOException("Invalid selector");
-        profile(base,true);
-        profile(alternate,true);
-        return ByteBuffer.allocate(HEADER+base.length+alternate.length)
-            .putInt(MAGIC).putShort((short)selector).putShort((short)base.length)
-            .put(base).put(alternate).array();
+        if(size>MAX_BYTES)throw new IOException("Pose bundle exceeds budget");
+        ByteBuffer out=ByteBuffer.allocate(size);
+        if(count==1)out.putInt(PAIR).putShort((short)selectors[0]).putShort((short)base.length);
+        else out.putInt(MULTI).putShort((short)(base.length|(count==3?THIRD:0)));
+        for(int i=0;i<count;i++){
+            if(count>1)out.putShort((short)selectors[i]);
+            if(keyed(selectors[i]))out.putLong(keys[i]);
+            if(i<count-1)out.putShort((short)alternatives.get(i).data.length);
+        }
+        out.put(base);
+        for(var c:alternatives)out.put(c.data);
+        return out.array();
     }
 }

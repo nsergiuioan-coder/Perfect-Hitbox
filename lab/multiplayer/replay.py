@@ -11,6 +11,27 @@ def rows(path):
 def sample(side,index):
     return json.loads((root/"samples"/f"{side}{index}.json").read_text())
 
+def choose(meta,m):
+    fields=m["synced"]
+    selectors=meta.get("selectors","").split("|")
+    keys=meta.get("statekeys","").split("|")
+    for i,(selector,key) in enumerate(zip(selectors,keys,strict=True)):
+        if not selector:continue
+        flag=int(selector)
+        if flag==255:active=m["baby"]
+        elif flag<255:active=fields.get(selector) is True
+        elif flag<=510:active=fields.get(str(flag-256),0)&1
+        elif flag==511:active=m.get("equipmentKey")==int(key)
+        elif flag<768:active=fields.get(str(flag-512)) is False
+        elif flag<1024:active=(fields.get(str(flag-768),0)&255)==1
+        else:
+            name=fields.get(str(flag-1024),"")
+            value=0xcbf29ce484222325
+            for char in name:value=((value^ord(char))*0x100000001b3)&0xffffffffffffffff
+            active=name and (value or 1)==(int(key)&0xffffffffffffffff)
+        if active:return i
+    return -1
+
 profiles={x["type"]:x for x in rows(manifest)}
 data=[]
 for r in rows(root/"rates.csv"):
@@ -20,13 +41,10 @@ for r in rows(root/"rates.csv"):
     s,c=sample("server",index),sample("client",index)
     if not (s["spawn"]["pickable"] and s["spawn"]["attackable"]):continue
     meta=profiles[name]
-    flag=meta["selector"]
     step=s["poses"][1]["before"]["tick"]-s["poses"][0]["before"]["tick"]
     for a,b in zip(s["poses"],c["poses"],strict=True):
         m=a["before"]
-        alt=m["baby"] if flag=="255" else m["synced"].get(flag,False)
-        if 256<=int(flag)<=510:alt=bool(m["synced"].get(str(int(flag)-256),0)&1)
-        if flag=="511":alt=m.get("equipmentKey",0)
+        alt=choose(meta,m)
         data.append([index,name,a["pose"],meta["file"],alt,m["entity"],m["tick"],m["width"],m["height"],
                      m["body"],m["head"],m["pitch"],a["reach"],a["mask"],b["mask"],step])
 with tempfile.TemporaryDirectory() as tmp:

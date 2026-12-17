@@ -2,6 +2,7 @@ package perfecthitbox;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.network.syncher.EntityDataSerializer;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -68,10 +69,60 @@ public final class ModelScale {
         return field(items,selector-PoseBundle.BYTE_FLAG,EntityDataSerializers.BYTE,Byte.class);
     }
 
+    private static SynchedEntityData.DataItem<Integer> intItem(SynchedEntityData.DataItem<?>[] items,int selector){
+        if(selector<PoseBundle.INT_LOW || selector>PoseBundle.INT_LOW+254)return null;
+        return field(items,selector-PoseBundle.INT_LOW,EntityDataSerializers.INT,Integer.class);
+    }
+
+    // Restrict model keys to simple ASCII resource basenames. Never use a
+    // synchronized string as a complete path, namespace or cache filename.
+    private static boolean canonical(String value){
+        if(value==null || value.isEmpty() || value.length()>64)return false;
+        for(int i=0;i<value.length();i++){
+            char c=value.charAt(i);
+            if(c!='_' && (c<'a' || c>'z') && (c<'0' || c>'9'))return false;
+        }
+        return true;
+    }
+    public static Map<Integer,String> names(Mob mob){
+        var items=entries(mob);
+        Map<Integer,String> names=new LinkedHashMap<>();
+        for(int i=first();i<items.length && i<=254;i++){
+            var item=field(items,i,EntityDataSerializers.STRING,String.class);
+            if(item!=null && canonical(item.getValue()))names.put(i,item.getValue());
+        }
+        return names;
+    }
+    public static boolean setName(Mob mob,int id,String value){
+        if(!canonical(value) || !detached(mob) || mob.isMultipartEntity())return false;
+        var item=field(entries(mob),id,EntityDataSerializers.STRING,String.class);
+        if(item==null || !canonical(item.getValue()))return false;
+        item.setValue(value);
+        return true;
+    }
+    public static long nameKey(Mob mob,int id){
+        var item=field(entries(mob),id,EntityDataSerializers.STRING,String.class);
+        return item==null?0:nameKey(item.getValue());
+    }
+    public static long nameKey(String value){
+        if(!canonical(value))return 0;
+        long hash=0xcbf29ce484222325L;
+        for(int i=0;i<value.length();i++)hash=(hash^value.charAt(i))*0x100000001b3L;
+        return hash==0?1:hash;
+    }
+
     /** Server selection reads only the current authoritative state. */
     public static boolean flag(Mob mob,int selector){
         if(selector==PoseBundle.NONE)return false;
         if(selector==PoseBundle.BABY)return mob.isBaby();
+        if(selector>=PoseBundle.INT_LOW){
+            var item=intItem(entries(mob),selector);
+            return item!=null && (item.getValue()&255)==1;
+        }
+        if(selector>=PoseBundle.FALSE_FLAG){
+            var item=booleanItem(entries(mob),selector-PoseBundle.FALSE_FLAG);
+            return item!=null && !item.getValue();
+        }
         if(selector>=PoseBundle.BYTE_FLAG){
             var item=byteItem(entries(mob),selector);
             return item!=null && (item.getValue()&1)!=0;
@@ -101,8 +152,8 @@ public final class ModelScale {
         }catch(NoSuchMethodException | SecurityException | LinkageError ignored){return false;}
     }
 
-    /** Preserve existing boolean priority and share the same probe budget
-     * with byte fields. Never reinterpret a nonzero byte on a prototype. */
+    /** Preserve boolean priority. All field types share one probe budget.
+     * Only probe numeric flags whose original value is exactly zero. */
     public static int[] states(Mob mob){
         if(!prototype(mob))return new int[0];
         var items=entries(mob);
@@ -112,24 +163,48 @@ public final class ModelScale {
         int limit=n+MAX_FLAGS;
         for(int i=first();i<items.length && i<=254 && n<limit;i++){
             var item=booleanItem(items,i);
-            if(item!=null && !item.getValue())found[n++]=i;
+            if(item!=null)found[n++]=item.getValue()?PoseBundle.FALSE_FLAG+i:i;
         }
         for(int i=first();i<items.length && i<=254 && n<limit;i++){
             int selector=PoseBundle.BYTE_FLAG+i;
             var item=byteItem(items,selector);
             if(item!=null && item.getValue()==0)found[n++]=selector;
         }
+        if(!mob.isMultipartEntity())for(int i=first();i<items.length && i<=254 && n<limit;i++){
+            int selector=PoseBundle.INT_LOW+i;
+            var item=intItem(items,selector);
+            if(item!=null && item.getValue()==0)found[n++]=selector;
+        }
         return Arrays.copyOf(found,n);
+    }
+
+    private static boolean probeInt(Mob mob,int selector,int value){
+        if(!detached(mob) || mob.isMultipartEntity())return false;
+        var item=intItem(entries(mob),selector);
+        if(item==null || item.getValue()!=0)return false;
+        item.setValue(value);
+        return true;
+    }
+    /** A second fresh prototype checks whether higher bits change the shape. */
+    public static boolean confirmInt(Mob mob,int selector){
+        return probeInt(mob,selector,257);
     }
 
     /** One throwaway client prototype per probe. Multipart entities only
      * permit direct flag writes with no callbacks or dimension refresh. */
     public static boolean enable(Mob mob,int selector){
+        if(selector>=PoseBundle.INT_LOW)return probeInt(mob,selector,1);
         if(selector==PoseBundle.NONE || !prototype(mob))return false;
         if(selector==PoseBundle.BABY){
             if(!canSetBaby(mob))return false;
             mob.setBaby(true);
             return mob.isBaby();
+        }
+        if(selector>=PoseBundle.FALSE_FLAG){
+            var item=booleanItem(entries(mob),selector-PoseBundle.FALSE_FLAG);
+            if(item==null || !item.getValue())return false;
+            item.setValue(false);
+            return true;
         }
         if(selector>=PoseBundle.BYTE_FLAG){
             var item=byteItem(entries(mob),selector);
