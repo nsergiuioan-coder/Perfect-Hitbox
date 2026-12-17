@@ -14,7 +14,9 @@ public final class PoseProfile {
     private final boolean rotates,view;
     private final int scaleField;
     private static final int SCALE_HEADER=0x50485331;
-    private record Sample(double head,double pitch,int time,Surface mesh) {}
+    private static final int ID_HEADER=0x50484931, ID_BYTES=13;
+    private final IdMotion idMotion;
+    private record Sample(double head,double pitch,double time,Surface mesh) {}
     private volatile Sample previous;
     private final int[] indices;
     public static int yaw(int i){return (i%3-1)*45;}
@@ -24,6 +26,10 @@ public final class PoseProfile {
         this(curves,rotates,view,scaleField,null);
     }
     private PoseProfile(MotionCurves curves,boolean rotates,boolean view,int scaleField,BodyRotation body) {
+        this(curves,rotates,view,scaleField,body,null);
+    }
+    private PoseProfile(MotionCurves curves,boolean rotates,boolean view,int scaleField,BodyRotation body,IdMotion idMotion) {
+        this.idMotion=idMotion;
         this.body=body;
         this.scaleField=scaleField;
         this.view=view;
@@ -49,15 +55,31 @@ public final class PoseProfile {
     /** A scaled profile carries only a field index. Its value must be read
      * from the authoritative entity at the time of each collision query. */
     public static byte[] scaled(byte[] encoded,int field) throws IOException {
-        if(field<0 || field>254 || encoded.length>MAX_BYTES-5 || read(encoded).scaleField()!=-1)
+        var base=read(encoded);
+        if(field<0 || field>254 || encoded.length>MAX_BYTES-5 || base.scaleField()!=-1 || base.idMotion!=null)
             throw new IOException("Invalid scale binding");
         return java.nio.ByteBuffer.allocate(encoded.length+5).putInt(SCALE_HEADER)
             .put((byte)field).put(encoded).array();
     }
     public int scaleField(){return scaleField;}
+    public IdMotion idMotion(){return idMotion;}
+    public static byte[] withIdMotion(byte[] data,IdMotion motion)throws IOException{
+        if(motion==null || data.length>MAX_BYTES-ID_BYTES)throw new IOException("Invalid ID motion payload");
+        var base=read(data);
+        if(!base.followsAge() || base.scaleField>=0 || base.idMotion!=null)throw new IOException("Invalid ID motion base");
+        return java.nio.ByteBuffer.allocate(data.length+ID_BYTES).putInt(ID_HEADER)
+            .putDouble(motion.period()).put((byte)motion.stride()).put(data).array();
+    }
     public static PoseProfile read(byte[] data) throws IOException {
         if(data.length>MAX_BYTES)throw new IOException("Payload size");
         int field=-1,offset=0;
+        IdMotion motion=null;
+        if(data.length>=ID_BYTES && java.nio.ByteBuffer.wrap(data).getInt()==ID_HEADER){
+            var input=java.nio.ByteBuffer.wrap(data);
+            try{motion=new IdMotion(input.getDouble(4),Byte.toUnsignedInt(input.get(12)));}
+            catch(IllegalArgumentException ex){throw new IOException("Invalid ID clock",ex);}
+            offset=ID_BYTES;
+        }
         if(data.length>=5 && java.nio.ByteBuffer.wrap(data).getInt()==SCALE_HEADER){
             field=Byte.toUnsignedInt(data[4]);
             if(field==255)throw new IOException("Reserved scale field");
@@ -66,7 +88,7 @@ public final class PoseProfile {
         var source=new ByteArrayInputStream(data,offset,data.length-offset);
         try(var in=new DataInputStream(new BufferedInputStream(new InflaterInputStream(source)))){
             int format=in.readInt();
-            if(format==BodyRotation.FORMAT)return new PoseProfile(null,true,false,field,BodyRotation.read(in));
+            if(format==BodyRotation.FORMAT && motion==null)return new PoseProfile(null,true,false,field,BodyRotation.read(in));
             if(format<0x50485034 || format>SharedMotion.FORMAT)throw new IOException("Unknown pose format");
             boolean rotates=in.readBoolean();
             boolean view=in.readBoolean();
@@ -75,7 +97,8 @@ public final class PoseProfile {
             if(n<1 || n>MAX_FACES)throw new IOException("Face count");
             var curves=MotionCurves.read(in,n,format);
             if(view && curves.step==0)throw new IOException("Empty view profile");
-            return new PoseProfile(curves,rotates,view,field);
+            if(motion!=null && (view || curves.step==0 || !curves.ageDriven))throw new IOException("Invalid ID sequence");
+            return new PoseProfile(curves,rotates,view,field,null,motion);
         }
     }
     public int cost(){return body==null?curves.cost():body.cost();}
@@ -94,6 +117,9 @@ public final class PoseProfile {
         return distance(ray,width,height,yaw,head,pitch,0,1);
     }
     public double distance(Ray ray,double width,double height,double yaw,double head,double pitch,int elapsed,int firstUpdate) {
+        return distance(ray,width,height,yaw,head,pitch,elapsed,firstUpdate,0);
+    }
+    public double distance(Ray ray,double width,double height,double yaw,double head,double pitch,int elapsed,int firstUpdate,int entityId) {
         if(!(width>0 && height>0 && Double.isFinite(width+height+yaw+head+pitch)))return MISS;
         double a=rotates?Math.toRadians(yaw):0,c=Math.cos(a),s=Math.sin(a);
         Vec p=ray.origin(),d=ray.unitDirection();
@@ -119,7 +145,7 @@ public final class PoseProfile {
             }
             return Direct.first(local,cached.mesh,MISS).map(Hit::distance).orElse(MISS);
         }
-        int t=curves.phase(elapsed,firstUpdate);
+        double t=idMotion==null?curves.phase(elapsed,firstUpdate):idMotion.phase(entityId,elapsed);
         Sample cached=previous;
         if(!view && cached!=null && cached.time==t && cached.head==head && cached.pitch==pitch)
             return Direct.first(local,cached.mesh,MISS).map(Hit::distance).orElse(MISS);
@@ -138,17 +164,25 @@ public final class PoseProfile {
         }
         double[] hx=weights(head,45),vy=weights(pitch,35);
         int stride=Math.max(1,curves.step);
-        short[] path=curves.paths[t/stride];
-        int fract=t%stride;
+        int frame=(int)t/stride;
+        short[] path=curves.paths[frame];
+        double fraction=(t-frame*stride)/stride;
+        int nextIndex=frame+1;
+        if(fraction>0 && nextIndex==curves.paths.length){
+            // A fractional period may wrap between the last sample and zero.
+            if(idMotion==null)return MISS;
+            fraction=(t-frame*stride)/(idMotion.period()-frame*stride);
+            nextIndex=0;
+        }
         for(int i=0;i<FRAMES;i++) {
             double w=hx[i%3]*vy[i/3]/curves.scale;
             if(w==0)continue;
             short[] slot=curves.slots[i];
-            if(fract==0){
+            if(fraction==0){
                 for(int j=0;j<size;j++)xyz[j]+=path[slot[j]]*w;
             }else{
-                short[] next=curves.paths[t/stride+1];
-                double b=w*fract/stride;
+                short[] next=curves.paths[nextIndex];
+                double b=w*fraction;
                 for(int j=0;j<size;j++)xyz[j]+=path[slot[j]]*(w-b)+next[slot[j]]*b;
             }
         }

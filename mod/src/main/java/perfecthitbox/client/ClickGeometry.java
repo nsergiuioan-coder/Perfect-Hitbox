@@ -12,14 +12,31 @@ import perfecthitbox.*;
 
 /** A CPU-only buffer source, private to one renderer invocation. */
 public final class ClickGeometry implements MultiBufferSource {
-    private static final Sink DISCARD=new Sink(null,0,0,0);
     private static boolean sampling;
+    private static ClickGeometry active;
+    private static MultiBufferSource.BufferSource global;
+    private static Thread owner;
+    private void begin(Minecraft mc) {
+        global=mc.renderBuffers().bufferSource();
+        owner=Thread.currentThread();
+        active=this;
+    }
+    private static void endSample() {
+        active=null;global=null;owner=null;sampling=false;
+    }
+    public static ClickGeometry captureFor(Object source) {
+        return global==source && owner==Thread.currentThread()?active:null;
+    }
     private final ClickStream stream;
     private final float x,y,z;
     private boolean visual,unsupported;
     private int passes;
     private Sink translucent;
     private Assembler.Batch export;
+    private boolean invalid;
+    static final class InvalidMesh extends IllegalArgumentException {
+        InvalidMesh(){super("Non-finite profile vertices");}
+    }
 
     static Surface captureProfile(Minecraft mc,Mob mob) {
         return captureProfile(mc,mob,false);
@@ -36,10 +53,12 @@ public final class ClickGeometry implements MultiBufferSource {
             stack.translate(offset.x,offset.y,offset.z);
             var buffers=new ClickGeometry(new Ray(new Vec(0,0,0),new Vec(0,0,1),1),1,0,0,0);
             buffers.export=new Assembler.Batch(null,preserveSlots);
+            buffers.begin(mc);
             renderer.render(mob,mob.getYRot(),1,stack,buffers,dispatcher.getPackedLightCoords(mob,1));
             if(!stack.clear() || buffers.unsupported)throw new IllegalArgumentException("Unsupported model pass");
+            if(buffers.invalid)throw new InvalidMesh();
             return buffers.export.finish();
-        } finally {sampling=false;}
+        } finally {endSample();}
     }
 
     private ClickGeometry(Ray ray,double wall,float x,float y,float z) {
@@ -56,7 +75,10 @@ public final class ClickGeometry implements MultiBufferSource {
     }
 
     public static boolean sampling() { return sampling; }
-    public static MultiBufferSource discard() { return ignored -> DISCARD; }
+    // Glint and base layers are combined with VertexMultiConsumer. Even
+    // ignored passes must have distinct delegates or vanilla rejects them.
+    private static Sink discardSink(){return new Sink(null,0,0,0);}
+    public static MultiBufferSource discard() { return ignored -> discardSink(); }
 
     static AttackPick.Entry sample(Minecraft mc,Mob mob,Ray ray,double wall) {
         var id=mob.getUUID();
@@ -72,6 +94,7 @@ public final class ClickGeometry implements MultiBufferSource {
             stack.translate(mob.getX()-eye.x()+offset.x,mob.getY()-eye.y()+offset.y,mob.getZ()-eye.z()+offset.z);
             var m=stack.last().pose();
             var buffers=new ClickGeometry(ray,wall,m.m30(),m.m31(),m.m32(),mc.getSingleplayerServer()!=null);
+            buffers.begin(mc);
             // Use the renderer itself, excluding dispatcher shadows, debug boxes
             // and fire. Never publish this temporary pass as a displayed pose.
             renderer.render(mob,mob.getYRot(),1,stack,buffers,dispatcher.getPackedLightCoords(mob,1));
@@ -81,7 +104,7 @@ public final class ClickGeometry implements MultiBufferSource {
             LocalFace face=hit==null?null:buffers.stream.localFace(eye.x()+buffers.x-mob.getX(),
                 eye.y()+buffers.y-mob.getY(),eye.z()+buffers.z-mob.getZ());
             return new AttackPick.Entry(id,buffers.visualOnly() ? AttackPick.Source.CLICK_VISUAL : AttackPick.Source.CLICK,hit,face);
-        } finally { sampling=false; }
+        } finally { endSample(); }
     }
 
     private boolean visualOnly() {
@@ -99,7 +122,7 @@ public final class ClickGeometry implements MultiBufferSource {
 
     private VertexConsumer buffer(RenderType type, RenderPass layer,boolean root) {
         RenderPass kind=RenderPass.classify(type.name,RenderPass.BODY);
-        if (kind==RenderPass.SKIP) return DISCARD;
+        if (kind==RenderPass.SKIP) return discardSink();
         var mode=switch (type.mode()) {
             case QUADS -> Assembler.Mode.QUADS;
             case TRIANGLES -> Assembler.Mode.TRIANGLES;
@@ -107,13 +130,16 @@ public final class ClickGeometry implements MultiBufferSource {
         };
         if (mode==null || type.format()!=DefaultVertexFormat.NEW_ENTITY) {
             unsupported=true;
-            return DISCARD;
+            return discardSink();
         }
         if(export!=null) {
             var target=export.open(mode);
             return new Sink(null,0,0,0) {
                 @Override public VertexConsumer addVertex(float x,float y,float z) {
-                    target.accept(x,y,z);
+                    // Finish the renderer's own matrix bookkeeping. The entire
+                    // sample is discarded if even a single vertex is invalid.
+                    if(!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z))invalid=true;
+                    if(!invalid)target.accept(x,y,z);
                     return this;
                 }
             };

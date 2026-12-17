@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "perfecthitbox.client.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["EntityRenderMixin", "LivingLayerMixin", "PickMixin", "AttackMixin", "WorldRenderMixin", "TeleportMixin", "CubeMixin", "GeoCubeMixin", "GeoRendererMixin"],
+  "client": ["EntityRenderMixin", "LivingLayerMixin", "PickMixin", "AttackMixin", "WorldRenderMixin", "TeleportMixin", "CubeMixin", "GeoCubeMixin", "GeoRendererMixin", "SamplingBufferMixin"],
   "injectors": { "defaultRequire": 1 }
 }

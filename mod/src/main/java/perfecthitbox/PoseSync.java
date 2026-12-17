@@ -37,11 +37,11 @@ public final class PoseSync {
         int next;
     }
     public record Request(ResourceLocation id) implements CustomPacketPayload {
-        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v3"));
+        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v4"));
         public Type<Request> type(){return TYPE;}
     }
     public record Response(ResourceLocation id,byte[] data) implements CustomPacketPayload {
-        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v3"));
+        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v4"));
         public Type<Response> type(){return TYPE;}
     }
     public static void register(PayloadRegistrar reg) {
@@ -68,7 +68,8 @@ public final class PoseSync {
     @SubscribeEvent public static void stop(ServerStoppedEvent event){clear();}
     @SubscribeEvent public static void start(ServerStartedEvent event){
         clear();
-        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v7");
+        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v8");
+        Path prior=directory.resolveSibling("poses-v7");
         Path previous=directory.resolveSibling("poses-v6");
         Path older=directory.resolveSibling("poses-v5");
         Variants.start(older.resolve("variants-v1"));
@@ -82,7 +83,8 @@ public final class PoseSync {
         // Keep a valid older pose available until the first authorized
         // refresh. Give the current generation priority in the memory budget.
         for(var id:types){
-            if(!poses.containsKey(id) && (restore(id,previous.resolve(file(id).getFileName())) ||
+            if(!poses.containsKey(id) && (restore(id,prior.resolve(file(id).getFileName())) ||
+                    restore(id,previous.resolve(file(id).getFileName())) ||
                     restore(id,older.resolve(file(id).getFileName()))))
                 legacy.add(id);
         }

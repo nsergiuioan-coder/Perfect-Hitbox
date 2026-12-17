@@ -14,6 +14,7 @@ cli.add_argument("--runtime-log",type=Path)
 cli.add_argument("--manifest",type=Path,help="Text file with one entity ID per line")
 cli.add_argument("--expand",action="store_true")
 cli.add_argument("--seed",type=int,default=424242)
+cli.add_argument("--settle",type=int,default=0,choices=range(7),help="Allow initial entity ticks before freezing")
 cli.add_argument("--check",action="store_true")
 a=cli.parse_args()
 lab=HERE
@@ -32,9 +33,10 @@ else:
         "goblins_tyranny:bard","mowziesmobs:naga","upgrade_aquatic:flare","upgrade_aquatic:thrasher"]
 
 if not 1<=len(ids)<=500:cli.error("Need 1 to 500 IDs")
-inputs={"poses-v7":a.cache.resolve(strict=True)}
+generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7") else "poses-v8"
+inputs={generation:a.cache.resolve(strict=True)}
 counts={k:len(list(v.glob("*.ph"))) for k,v in inputs.items()}
-if not counts["poses-v7"]:cli.error("Use a cache containing .ph files")
+if not counts[generation]:cli.error("Use a cache containing .ph files")
 seed=a.seed
 finalize=True
 print("Synced TCP",digest,len(ids),"cases",len(deps),"dependencies",counts,flush=True)
@@ -110,7 +112,7 @@ compound=tag(10,"")+tag(3,"DataVersion")+i(3955)+listing("size",3,[i(5),i(4),i(5
 
 out.mkdir(parents=True,exist_ok=False)
 (out/"samples").mkdir()
-save(out/"setup.json",dict(version=product.name,sha=digest,seed=seed,ids=ids,finalize=finalize,expand=a.expand,
+save(out/"setup.json",dict(version=product.name,sha=digest,seed=seed,ids=ids,finalize=finalize,expand=a.expand,settle=a.settle,
     profiles={k:{x.name:sha(x)for x in v.glob("*.ph")}for k,v in inputs.items()}))
 with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
     p=Path(tmp)
@@ -143,7 +145,7 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
     (client/"options.txt").write_text("version:3465\nrenderDistance:4\nmaxFps:60\nfullscreen:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\ntutorialStep:none\nonboardAccessibility:false\nskipMultiplayerWarning:true\n")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0));port=sock.getsockname()[1]
-    common={"lab.port":port,"lab.sync":p,"lab.seed":seed,"lab.finalize":str(finalize).lower()}
+    common={"lab.port":port,"lab.sync":p,"lab.seed":seed,"lab.finalize":str(finalize).lower(),"lab.settle":a.settle}
     servercmd=launch.command(p,{**common,"lab.expand":str(a.expand).lower(),"neoforge.gameTestServer":"true",
         "neoforge.enabledGameTestNamespaces":"phlab"},True)
     clientcmd=launch.command(p,common)

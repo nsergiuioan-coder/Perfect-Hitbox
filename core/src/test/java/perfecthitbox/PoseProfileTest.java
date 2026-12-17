@@ -6,6 +6,20 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PoseProfileTest {
+    @Test void idClockWrapsInterpolatesAndKeysTheCache() throws IOException {
+        var data=PoseProfile.withIdMotion(trajectory(2),new IdMotion(48.5,2));
+        var p=PoseProfile.read(data);
+        var ray=new Ray(new Vec(.2,.2,1),new Vec(0,0,-1),2);
+        assertEquals(1-1025./4095,p.distance(ray,1,1,0,0,0,0,1,0),1e-8);
+        assertEquals(1-1028./4095,p.distance(ray,1,1,0,0,0,0,1,2),1e-8);
+        assertEquals(1-1025./4095,p.distance(ray,1,1,0,0,0,97,1,0),1e-8);
+        var wrap=PoseProfile.read(PoseProfile.withIdMotion(trajectory(2),new IdMotion(48.75,1)));
+        assertEquals(1-(1072*2+1025)/(3.*4095),wrap.distance(ray,1,1,0,0,0,97,1,0),1e-8);
+        assertThrows(IOException.class,()->PoseProfile.scaled(data,7));
+        assertThrows(IOException.class,()->PoseProfile.withIdMotion(data,new IdMotion(18,1)));
+        data[12]=0;
+        assertThrows(IOException.class,()->PoseProfile.read(data));
+    }
     @Test void scaleIndexRoundTripAndValidation() throws IOException {
         var plain=trajectory(2);
         assertEquals(-1,PoseProfile.read(plain).scaleField());

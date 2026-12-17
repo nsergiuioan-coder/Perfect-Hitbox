@@ -180,7 +180,10 @@ public final class Melee {
         Clock(int tracked){this.tracked=tracked;origin=-1;}
         int elapsed(int age,boolean followsAge){
             // Age-driven animation starts at tick one on the receiving client.
-            if(followsAge)return Math.max(0,age-tracked-1);
+            // A tracked actor is already animating before the first attack.
+            // Query frequency is not a render clock. Only unpaired simulations
+            // lack the pairing age and must infer a sparse observation cadence.
+            if(followsAge || observing)return Math.max(0,age-tracked-1);
             if(origin<0)origin=age;
             int elapsed=Math.max(0,age-origin);
             if(first==0 && elapsed>0)first=elapsed;
@@ -257,7 +260,7 @@ public final class Melee {
                             return exact<=reach?new Selection(mob,exact):null;
                         }
                     }
-                    first=profile.followsAge()?1:clock.first;
+                    first=profile.followsAge() || clock.observing?1:clock.first;
                     if(position!=null && remoteDelay!=NO_MATCH && clock.observing && !multipart && !mob.isPassenger()){
                         var phase=RemoteAnimation.phase(clock.tracked,mob.tickCount,remoteDelay);
                         elapsed=FrameSync.phase(player,clock.start,phase.elapsed());
@@ -265,7 +268,7 @@ public final class Melee {
                         profile=Transitions.lookup(mob,profile,elapsed,head);
                     }
                 }
-                double t=profile!=null ? profile.distance(ray,width,height,mob.yBodyRot,head,mob.getXRot(),elapsed,first)
+                double t=profile!=null ? profile.distance(ray,width,height,mob.yBodyRot,head,mob.getXRot(),elapsed,first,mob.getId())
                     : PROFILES.distance(name,ray,width,height,mob.yBodyRot,head);
                 if(!(t<=reach))return null;
                 if(multipart){

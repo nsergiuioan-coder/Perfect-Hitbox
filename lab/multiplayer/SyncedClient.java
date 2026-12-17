@@ -37,7 +37,7 @@ public class SyncedClient extends SyncGrid {
     }
 
     @SubscribeEvent public void hold(EntityTickEvent.Pre e){
-        if(actor!=null && e.getEntity()==actor)e.setCanceled(true);
+        if(actor!=null && e.getEntity()==actor && actor.tickCount>=settle)e.setCanceled(true);
     }
 
     private void render(Minecraft mc,JsonArray input)throws Exception{
@@ -126,7 +126,11 @@ public class SyncedClient extends SyncGrid {
                 !id(mob).equals(remote.get("id").getAsString()))throw new AssertionError("TCP spawn identity mismatch");
             actor=mob;row=new LinkedHashMap<>();
             row.put("index",stage);row.put("id",id(actor));row.put("received",snapshot(actor));
-            send("seen"+stage,row.get("received"));
+        }
+        if(!row.containsKey("settled")){
+            if(actor.tickCount<settle && !actor.isRemoved())return;
+            row.put("settled",snapshot(actor));
+            send("seen"+stage,row.get("settled"));
             return;
         }
         Path input=dir.resolve("grid"+stage);

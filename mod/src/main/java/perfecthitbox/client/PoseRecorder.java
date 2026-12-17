@@ -16,6 +16,9 @@ final class PoseRecorder {
     private static final int[] PROBES={10,23,37};
     private long ageError,relativeError;
     private boolean ageDriven;
+    private static final int[] IDS=IdMotion.probeIds();
+    private short[][] idSamples;
+    private int idIndex;
     private int gap=2;
     private short[][][] sparse;
     private int angle=-2,tick;
@@ -24,6 +27,9 @@ final class PoseRecorder {
     private boolean bends;
     private short[][] bodyFrames;
     private int bodyIndex;
+    private int warmup;
+    private Mob recovering;
+    private boolean prime;
     private double width,height;
     private int scaleField=-1,probe;
     private UniformScale.Sample[] scales;
@@ -59,11 +65,28 @@ final class PoseRecorder {
     }
 
     private short[] sample(Minecraft mc,int body,int key,int age) throws IOException {
-        if(age==0 || current==null)current=(Mob)prototype.getType().create(mc.level);
+        return sample(mc,body,key,age,idSamples==null?-1:0);
+    }
+    private short[] sample(Minecraft mc,int body,int key,int age,int id) throws IOException {
+        boolean fresh=age==0 || current==null;
+        if(fresh){
+            current=(Mob)prototype.getType().create(mc.level);
+            if(id>=0){
+                if(current.isAddedToLevel() || current.isMultipartEntity())throw new IOException("Registered prototype");
+                current.setId(id);
+            }
+        }
         current.tickCount=age+1;
         current.moveTo(0,83,0,body,PoseProfile.pitch(key));
         current.yBodyRot=current.yBodyRotO=body;
         current.yHeadRot=current.yHeadRotO=body+PoseProfile.yaw(key);
+        if(fresh && prime){
+            // The very first draw can expose a setup mesh which disappears
+            // immediately. Start the sequence after its initialization pass.
+            current.tickCount=0;
+            ClickGeometry.captureProfile(mc,current,false);
+            current.tickCount=age+1;
+        }
         return record(mc,current);
     }
 
@@ -76,11 +99,26 @@ final class PoseRecorder {
             for(int i=0;i<xyz.length;i++)xyz[i]/=scale;
             surface=new Surface(xyz,surface.indices());
         }
-        if(clip)surface=BoundedSurface.clip(surface,mob.getBbWidth(),mob.getBbHeight());
+        double w=mob.getBbWidth(),h=mob.getBbHeight();
+        if(scaleField<0){
+            // A detached instance can still have the raw type's cached box.
+            // Query the pose without refreshDimensions, which can spawn parts.
+            try{
+                var dimensions=mob.getDimensions(mob.getPose());
+                if(dimensions.width()>0 && dimensions.height()>0 &&
+                        Float.isFinite(dimensions.width()+dimensions.height())){
+                    w=dimensions.width();
+                    h=dimensions.height();
+                }
+            }catch(RuntimeException | LinkageError unavailable){
+                // Some custom poses require a fully added entity.
+            }
+        }
+        if(clip)surface=BoundedSurface.clip(surface,w,h);
         if(neutral==null){
             neutral=surface;
-            width=mob.getBbWidth();
-            height=mob.getBbHeight();
+            width=w;
+            height=h;
             if(surface.faceCount()>PoseProfile.MAX_FACES){
                 Surface captured=surface;
                 ranking=java.util.concurrent.CompletableFuture.supplyAsync(()->{
@@ -93,8 +131,8 @@ final class PoseRecorder {
         if(surface.faceCount()!=neutral.faceCount())throw new ChangedTopology();
         if(budget!=null)surface=budget.select(surface,PoseProfile.MAX_FACES);
         if(angle>=0 && angle<9 && !moving && !view)
-            precise[angle]=MotionCurves.fine(surface,mob.getBbWidth(),mob.getBbHeight());
-        return MotionCurves.quantize(surface,mob.getBbWidth(),mob.getBbHeight());
+            precise[angle]=MotionCurves.fine(surface,w,h);
+        return MotionCurves.quantize(surface,w,h);
     }
     private short[] observer(Minecraft mc,int azimuth,int elevation) throws IOException {
         var m=(Mob)prototype.getType().create(mc.level);
@@ -108,6 +146,29 @@ final class PoseRecorder {
     }
 
     boolean advance(Minecraft mc) throws IOException {
+        if(recovering!=null){
+            // Some models only initialize bone transforms after a full render.
+            // Do not tick or insert the detached entity into the level.
+            recovering.tickCount++;
+            try{ClickGeometry.captureProfile(mc,recovering,true);}
+            catch(ClickGeometry.InvalidMesh ignored){}
+            if(++warmup==7)recovering=null;
+            return false;
+        }
+        if(angle==-3){
+            try{
+                if(idSamples==null){
+                    // Avoid touching IDs for renderers with stable first frames.
+                    short[] initial=sample(mc,0,4,0);
+                    if(difference(initial,frames[4][0])<=initial.length){angle=-1;return false;}
+                    idSamples=new short[IDS.length][];
+                }else{
+                    idSamples[idIndex]=sample(mc,0,4,0,IDS[idIndex]);
+                    if(++idIndex==IDS.length)angle=-1;
+                }
+            }catch(RuntimeException | IOException failure){angle=-1;idSamples=null;}
+            return false;
+        }
         if(bodyFrames!=null){
             try{
                 int i=bodyIndex, yaw=(i%9)*40;
@@ -124,6 +185,14 @@ final class PoseRecorder {
         }
         if(scales!=null){measureScale(mc);return false;}
         try{return step(mc);}
+        catch(ClickGeometry.InvalidMesh invalid){
+            if(warmup!=0)throw invalid;
+            recovering=current==null?prototype:current;
+            prime=true;
+            warmup=1;
+            restart();
+            return false;
+        }
         catch(MotionCurves.OutsideBounds outside){
             if(clip)throw outside;
             clip=true;
@@ -132,6 +201,11 @@ final class PoseRecorder {
         }
         catch(ChangedTopology ex){
             if(angle>=9){sparse=null;ageDriven=false;return true;}
+            if(!prime){
+                prime=true;
+                restart();
+                return false;
+            }
             if(preserveSlots){
                 // A renderer genuinely swapped meshes. Keep a single valid
                 // neutral capture instead of mixing incompatible poses.
@@ -147,6 +221,7 @@ final class PoseRecorder {
         neutral=null;budget=null;current=null;ranking=null;
         moving=view=ageDriven=false;rotates=true;
         ageError=relativeError=0;sparse=null;gap=2;
+        idSamples=null;idIndex=0;
         angle=-2;tick=0;
     }
     private boolean step(Minecraft mc) throws IOException {
@@ -166,7 +241,7 @@ final class PoseRecorder {
             else delayed[tick-1]=sample(mc,0,4,11+tick);
             if(++tick==5){
                 for(short[] s:delayed)if(!Arrays.equals(s,frames[4][0]))moving=true;
-                angle=-1;tick=0;
+                angle=moving && scaleField<0 && !prototype.isMultipartEntity()?-3:-1;tick=0;
             }
         }else if(angle==-1){
             var a=frames[4][0];var b=sample(mc,90,4,0);
@@ -292,6 +367,14 @@ final class PoseRecorder {
         // Infer transition length from a delayed second update, and find
         // repeated trajectory segments without hardcoding any model timings.
         var center=frames[4];
+        if(idSamples!=null && ageDriven){
+            var motion=IdMotion.infer(center,IDS,idSamples);
+            if(motion!=null){
+                byte[] base=MotionCurves.encode(frames,rotates,0,0,false,true,null);
+                if(base.length<=PoseProfile.MAX_BYTES-13 && PoseProfile.read(base).followsAge())
+                    return PoseProfile.withIdMotion(base,motion);
+            }
+        }
         int start=12,period=0;
         long best=Long.MAX_VALUE;
         for(int i=12;i>=1;i--){

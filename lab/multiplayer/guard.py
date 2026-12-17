@@ -35,7 +35,7 @@ def arguments():
     p.add_argument("--jar", required=True, type=Path, help="Perfect Hitbox JAR")
     p.add_argument("--launch", required=True, type=Path, help="Local ModDevGradle launch.json")
     p.add_argument("--runtime-log", type=Path, help="Gradle --info log when launch.cp is empty")
-    p.add_argument("--cache", required=True, type=Path, help="Directory containing poses-v6 .ph files")
+    p.add_argument("--cache", required=True, type=Path, help="Directory containing the .ph files")
     p.add_argument("--out", type=Path, help="New results directory")
     p.add_argument("--check", action="store_true", help="Preflight only. No Java or file creation.")
     modes = p.add_mutually_exclusive_group()
@@ -93,7 +93,8 @@ def fixtures(a, launch, work):
         shutil.copyfile(a.jar, mods/a.jar.name)
         if sha(mods/a.jar.name) != a.digest:
             raise RuntimeError("Product changed during staging")
-        target = game/"config/perfecthitbox/poses-v6"
+        generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7") else "poses-v8"
+        target = game/"config/perfecthitbox"/generation
         target.mkdir(parents=True)
         for f in a.profiles:
             shutil.copyfile(f, target/f.name)

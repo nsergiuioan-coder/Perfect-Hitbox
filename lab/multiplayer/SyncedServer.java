@@ -28,6 +28,7 @@ import perfecthitbox.Melee;
 import perfecthitbox.Variants;
 
 class SyncGrid {
+    static final int settle=Integer.getInteger("lab.settle",0);
     static final Gson JSON=new GsonBuilder().serializeNulls().create();
     static final Path dir=Path.of(System.getProperty("lab.sync"));
     static final int[] YAW={0,35,70,-25,115,-127}, HEAD={0,17,34,-12,-32,41}, PITCH={0,5,10,-8,18,-20};
@@ -98,7 +99,7 @@ public class SyncedServer extends SyncGrid {
     static double x,y,z;
     public SyncedServer(){NeoForge.EVENT_BUS.register(this);}
     @SubscribeEvent public void hold(EntityTickEvent.Pre e){
-        if(actor!=null && e.getEntity()==actor)e.setCanceled(true);
+        if(actor!=null && e.getEntity()==actor && actor.tickCount>=settle)e.setCanceled(true);
     }
     @SubscribeEvent(priority=EventPriority.LOWEST) public void pace(ServerTickEvent.Post e){
         if(types==null || finished)return;
@@ -247,8 +248,9 @@ public class SyncedServer extends SyncGrid {
                     System.out.println("SYNC_CASE "+stage+" "+types.get(stage));
                     try{create(level);state=2;due=h.getTick()+80;}
                     catch(Exception|AssertionError|LinkageError|StackOverflowError e){row.put("error",problem(e));complete(h);}
-                }else if(state==2 && Files.exists(dir.resolve("seen"+stage))){
+                }else if(state==2 && Files.exists(dir.resolve("seen"+stage)) && actor.tickCount>=settle){
                     try{
+                        if(actor.isRemoved() || !actor.isAlive())throw new IllegalStateException("removed during settle");
                         row.put("beforeRender",snapshot(actor));
                         grid(player);
                         send("grid"+stage,row.get("poses"));
