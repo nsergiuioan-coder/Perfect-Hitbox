@@ -22,6 +22,28 @@ class FrameWindowTest {
         assertEquals(23,window.observedPhase(48,22));
     }
 
+    @Test void firstEchoCanFollowSpawnByOneTickButNeverOverrideTheServerClockByTwo(){
+        int[] ticks={609,610,611,611,613,613,615,616,616,618,619};
+        int prev=608;
+        for(int tick:ticks){
+            for(int t=prev+1;t<=tick;t++)issue(t);
+            assertTrue(window.acknowledge(tick,2L*tick+(tick==prev?1:0)));
+            prev=tick;
+        }
+        assertEquals(10,window.observedPhase(608,9));
+        assertEquals(10,window.observedPhase(608,11));
+        assertEquals(8,window.observedPhase(608,8));
+        assertEquals(9,window.observedPhase(607,9));
+    }
+    @Test void splitPacketsAreLimitedByTheOriginalReceiptAndTheArmTime(){
+        assertTrue(FrameWindow.freshAttack(1086,1085,1085,40_000_000L,9_000_000L));
+        assertFalse(FrameWindow.freshAttack(1087,1085,1085,40_000_000L,9_000_000L));
+        assertFalse(FrameWindow.freshAttack(1086,1085,1083,40_000_000L,9_000_000L));
+        assertFalse(FrameWindow.freshAttack(1086,1085,1085,95_000_001L,9_000_000L));
+        assertFalse(FrameWindow.freshAttack(1086,1085,1085,80_000_000L,50_000_001L));
+        assertFalse(FrameWindow.freshAttack(1085,1086,1085,20_000_000L,0));
+        assertFalse(FrameWindow.freshAttack(1086,1085,1086,20_000_000L,0));
+    }
     @Test void onlyTheCurrentConfirmedMarkerCanRepeatOnce(){
         assertFalse(window.acknowledge(0,0));
         issue(0);

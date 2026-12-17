@@ -23,7 +23,7 @@ public final class FrameSync {
     private static final SecureRandom RANDOM=new SecureRandom();
     private static final Map<ServerPlayer,FrameSync> SESSIONS=new WeakHashMap<>();
     private final FrameWindow window=new FrameWindow();
-    private long acknowledged,receivedNanos;
+    private long acknowledged,receivedNanos,armedNanos;
     private int armedAt,receivedAt;
     private int issuedAt=Integer.MIN_VALUE;
     private boolean armed,ready;
@@ -94,9 +94,10 @@ public final class FrameSync {
         armed=false;
         replay=false;
         if(msg.attack()){
+            armedNanos=System.nanoTime();
             replay=used && msg.value()==lastUsed;
             armed=ready && acknowledged==msg.value() && now-receivedAt<=2 &&
-                    System.nanoTime()-receivedNanos<=95_000_000L;
+                    armedNanos-receivedNanos<=95_000_000L;
             if(armed){lastUsed=msg.value();used=true;}
             armedAt=now;
             ready=false;
@@ -111,14 +112,16 @@ public final class FrameSync {
     }
     static boolean replayed(ServerPlayer p,int tick){
         var sync=SESSIONS.get(p);
-        return sync!=null && sync.replay && sync.armedAt==tick;
+        return sync!=null && sync.replay && tick-sync.armedAt>=0 && tick-sync.armedAt<=1;
     }
     static int[] consume(ServerPlayer p,double delay){
         FrameSync sync=SESSIONS.get(p);
         if(sync==null || !sync.armed)return null;
         sync.armed=false;
         int now=p.getServer().getTickCount();
-        if(sync.armedAt!=now)return null;
+        long received=System.nanoTime();
+        if(!FrameWindow.freshAttack(now,sync.armedAt,sync.receivedAt,
+                received-sync.receivedNanos,received-sync.armedNanos))return null;
         // Check the RTT at receipt, separately from client input scheduling.
         // Only the most recent receipt can arm one proposal.
         int[] frames=sync.window.history(sync.receivedAt,delay);

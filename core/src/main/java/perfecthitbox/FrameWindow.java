@@ -70,13 +70,23 @@ public final class FrameWindow {
         return java.util.Arrays.copyOf(ticks,count);
     }
 
+    /** TCP preserves order, but the arm and the attack may be processed
+     * on opposite sides of a tick boundary. Never extend the receipt TTL. */
+    public static boolean freshAttack(int now,int armedAt,int receivedAt,long sinceReceipt,long sinceArm){
+        int gap=now-armedAt;
+        return gap>=0 && gap<=1 && armedAt-receivedAt>=0 && now-receivedAt<=2 &&
+            sinceArm>=0 && sinceArm<=50_000_000L && sinceReceipt>=sinceArm && sinceReceipt<=95_000_000L;
+    }
+
     /** One completed client tick per confirmed update, including legitimate
      * repeats. Only refine the server estimate by a single animation step. */
     public int observedPhase(int since,int estimated){
         if(estimated<0 || estimated>=49 || sequenceSize<3)return estimated;
         int n=0;
         while(n<sequenceSize && sequence[(cursor-1-n)&63]-since>=0)n++;
-        if(n==0 || sequence[(cursor-n)&63]!=since)return estimated;
+        // Pairing and the first end-of-tick marker need not be flushed
+        // together. Accept only the same one-tick offset as walkFrames.
+        if(n==0 || sequence[(cursor-n)&63]-since>1)return estimated;
         return Math.abs(n-1-estimated)<=1?n-1:estimated;
     }
 
