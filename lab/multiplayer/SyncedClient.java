@@ -54,6 +54,12 @@ public class SyncedClient extends SyncGrid {
         row.put("poses",poses);
         row.put("renderer",mc.getEntityRenderDispatcher().getRenderer(actor).getClass().getName());
         row.put("beforeRender",snapshot(actor));
+        var intermediates=continuous?new ArrayList<Integer>(36):null;
+        var invalid=continuous?new ArrayList<Integer>():null;
+        if(continuous){
+            row.put("intermediateTicks",intermediates);
+            row.put("invalidIntermediateTicks",invalid);
+        }
         try{
             turn.invoke(camera,180f,0f);
             for(int i=0;i<6;i++){
@@ -67,6 +73,25 @@ public class SyncedClient extends SyncGrid {
                 // the observed client's synchronized dimensions or its variant.
                 double w=(double)ref.get("width").getAsFloat(),h=(double)ref.get("height").getAsFloat();
                 double reach=frame.get("reach").getAsDouble();
+                if(continuous){
+                    // Same frozen TCP actor and angles throughout each seven-tick
+                    // block. Advance only the renderer, never the entity or AI.
+                    place.invoke(camera,eye(viewer,x,y,z,w,h,60));
+                    for(int t=i*7+1;t<(i+1)*7;t++){
+                        poseAt(actor,x,y,z,i,t);
+                        try{
+                            capture.invoke(null,mc,actor);
+                        }catch(java.lang.reflect.InvocationTargetException failure){
+                            // A transient non-finite warm-up mesh is not a ray
+                            // result. Record it. All measured passes remain strict.
+                            if(!(failure.getCause() instanceof IllegalArgumentException cause)
+                                    || !cause.getClass().getName().equals(ClickGeometry.class.getName()+"$InvalidMesh"))
+                                throw failure;
+                            invalid.add(t);
+                        }
+                        intermediates.add(t);
+                    }
+                }
                 pose(actor,x,y,z,i);
                 record.put("before",snapshot(actor));record.put("pose",i);record.put("reach",reach);
                 StringBuilder mask=new StringBuilder();
@@ -93,7 +118,7 @@ public class SyncedClient extends SyncGrid {
                 record.put("after",snapshot(actor));
             }
         }finally{
-            viewer.moveTo(home.x,home.y,home.z,180,0);
+            viewer.moveTo(home.x,home.y,home.z,waitingYaw,0);
             turn.invoke(camera,yaw,pitch);place.invoke(camera,eyeHome);
             row.put("afterRender",snapshot(actor));
             actor.moveTo(initial.x,initial.y,initial.z,y0,p0);
@@ -115,7 +140,8 @@ public class SyncedClient extends SyncGrid {
         }
         if(mc.player==null || mc.level==null || mc.getOverlay()!=null || mc.player.tickCount<15)return;
         if(mc.screen!=null)mc.setScreen(null);
-        mc.player.setYRot(180);mc.player.setYHeadRot(180);mc.player.setXRot(0);
+        mc.player.setYRot(waitingYaw);mc.player.setYHeadRot(waitingYaw);mc.player.setXRot(0);
+        if(continuous)mc.player.yRotO=mc.player.yHeadRotO=waitingYaw;
         if(Files.exists(dir.resolve("server"+stage+".json"))){stage++;actor=null;return;}
         if(actor==null){
             Path signal=dir.resolve("actor"+stage);

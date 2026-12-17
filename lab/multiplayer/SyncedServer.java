@@ -29,6 +29,9 @@ import perfecthitbox.Variants;
 
 class SyncGrid {
     static final int settle=Integer.getInteger("lab.settle",0);
+    static final boolean continuous=Boolean.getBoolean("lab.continuous");
+    // Keep the target behind the viewer until the controlled capture starts.
+    static final float waitingYaw=continuous?0f:180f;
     static final Gson JSON=new GsonBuilder().serializeNulls().create();
     static final Path dir=Path.of(System.getProperty("lab.sync"));
     static final int[] YAW={0,35,70,-25,115,-127}, HEAD={0,17,34,-12,-32,41}, PITCH={0,5,10,-8,18,-20};
@@ -70,7 +73,10 @@ class SyncGrid {
         return r;
     }
     static void pose(Mob mob,double x,double y,double z,int i){
-        mob.tickCount=7*(i+1);
+        poseAt(mob,x,y,z,i,7*(i+1));
+    }
+    static void poseAt(Mob mob,double x,double y,double z,int i,int tick){
+        mob.tickCount=tick;
         mob.moveTo(x,y,z,YAW[i],PITCH[i]);
         mob.yBodyRotO=mob.yBodyRot=YAW[i];
         mob.yHeadRotO=mob.yHeadRot=YAW[i]+HEAD[i];
@@ -148,6 +154,43 @@ public class SyncedServer extends SyncGrid {
         send("actor"+stage,row.get("spawn"));
     }
 
+    // Lab only. Run the same server selection twice on the same actor,
+    // suppressing only the optional second pose for the control ray.
+    @SuppressWarnings("unchecked")
+    private static void control(ServerPlayer player,List<Map<String,Object>> rows)throws Exception{
+        var field=perfecthitbox.PoseSync.class.getDeclaredField("poses");
+        field.setAccessible(true);
+        var poses=(Map<ResourceLocation,Object>)field.get(null);
+        var id=BuiltInRegistries.ENTITY_TYPE.getKey(actor.getType());
+        var full=poses.get(id);
+        if(full==null)return;
+        var cls=full.getClass();
+        int selector=(int)cls.getMethod("selector").invoke(full);
+        if(selector<0)return;
+        var type=perfecthitbox.PoseProfile.class;
+        var plain=cls.getConstructor(type,int.class,type).newInstance(cls.getMethod("base").invoke(full),-1,null);
+        var range=player.getAttribute(Attributes.ENTITY_INTERACTION_RANGE);
+        poses.put(id,plain);
+        try{
+            for(int i=0;i<6;i++){
+                pose(actor,x,y,z,i);
+                double w=actor.getBbWidth(),h=actor.getBbHeight(),reach=12+4*(i%3);
+                range.setBaseValue(range.getBaseValue()+reach-player.entityInteractionRange());
+                StringBuilder mask=new StringBuilder();
+                int blocked=0;
+                for(int j=0;j<121;j++){
+                    eye(player,x,y,z,w,h,j);
+                    var target=Melee.nearest(player);
+                    boolean hit=target!=null && Melee.root(target.entity())==actor;
+                    if(target!=null && !hit)blocked++;
+                    mask.append(hit?'1':'0');
+                }
+                rows.get(i).put("baseMask",mask.toString());
+                rows.get(i).put("baseOther",blocked);
+            }
+        }finally{poses.put(id,full);}
+    }
+
     private static void grid(ServerPlayer player)throws Exception{
         var range=player.getAttribute(Attributes.ENTITY_INTERACTION_RANGE);
         double initial=range.getBaseValue();
@@ -196,8 +239,9 @@ public class SyncedServer extends SyncGrid {
                 }
                 record.put("after",snapshot(actor));
             }
+            if(Boolean.getBoolean("lab.control"))control(player,rows);
         }finally{
-            player.moveTo(home.x,home.y,home.z,180,0);
+            player.moveTo(home.x,home.y,home.z,waitingYaw,0);
             range.setBaseValue(initial);
         }
     }
@@ -237,12 +281,34 @@ public class SyncedServer extends SyncGrid {
                 if(Files.exists(dir.resolve("abort")))throw new IllegalStateException("Client exited");
                 if(level.players().isEmpty())return;
                 ServerPlayer player=level.players().getFirst();
+                if(state==-1){
+                    boolean ready=true;
+                    for(String file:Files.readAllLines(dir.resolve("missing"))){
+                        if(!Files.isRegularFile(Path.of("config/perfecthitbox/poses-v9",file)))ready=false;
+                    }
+                    if(!ready && h.getTick()<due)return;
+                    server.getPlayerList().getOps().remove(player.getGameProfile());
+                    server.getPlayerList().sendPlayerPermissionLevel(player);
+                    if(!ready || player.hasPermissions(4))throw new AssertionError("Profile import failed");
+                    System.out.println("SYNC_IMPORT completed and permissions reset");
+                    state=1;due=h.getTick()+20;
+                    return;
+                }
                 if(player.hasPermissions(4))throw new AssertionError("Unexpected admin");
                 if(state==0){
                     level.setBlockAndUpdate(origin.offset(0,-1,12),Blocks.STONE.defaultBlockState());
                     player.setGameMode(GameType.CREATIVE);
-                    player.connection.teleport(x,y,z+12,180,0);
+                    player.connection.teleport(x,y,z+12,waitingYaw,0);
                     state=1;due=h.getTick()+40;
+                    if(Boolean.getBoolean("lab.import")){
+                        if(!"DevPlayer".equals(player.getGameProfile().getName()) ||
+                            !(player.connection.getRemoteAddress() instanceof java.net.InetSocketAddress endpoint) ||
+                            !endpoint.getAddress().isLoopbackAddress() || server.isSingleplayerOwner(player.getGameProfile()))
+                            throw new AssertionError("Unexpected peer");
+                        server.getPlayerList().getOps().add(new net.minecraft.server.players.ServerOpListEntry(player.getGameProfile(),4,false));
+                        server.getPlayerList().sendPlayerPermissionLevel(player);
+                        state=-1;due=h.getTick()+2400;
+                    }
                 }else if(state==1 && h.getTick()>=due){
                     row=new LinkedHashMap<>();row.put("id",types.get(stage));row.put("index",stage);
                     System.out.println("SYNC_CASE "+stage+" "+types.get(stage));

@@ -3,6 +3,7 @@ package perfecthitbox;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 
 /** Rank exterior triangles once, then keep the same slots across all poses. */
 public final class FaceBudget {
@@ -31,7 +32,45 @@ public final class FaceBudget {
         if(exposure)SurfaceExposure.prioritize(pose,scores);
         Arrays.sort(order,Comparator.comparingDouble((Integer i)->-scores[i]));
         if(scores[order[0]]==0)throw new IOException("Empty model");
+        if(original>PoseProfile.MAX_FACES)prioritizeDistinct(p,ix,order,scores);
         ranked=Arrays.stream(order).mapToInt(Integer::intValue).toArray();
+    }
+
+    // Effects can draw the entire model again with different vertex IDs.
+    // Direct tests both windings. Sort the three points and normalize -0.0
+    // to +0.0, with no rounding of nearby parallel surfaces.
+    private record Triangle(double ax,double ay,double az,double bx,double by,double bz,
+                            double cx,double cy,double cz) {
+        private static boolean after(double[] p,int a,int b){
+            for(int k=0;k<3;k++){
+                if(p[a+k]!=p[b+k])return p[a+k]>p[b+k];
+            }
+            return false;
+        }
+        static Triangle of(double[] p,int[] ix,int face){
+            int a=3*ix[3*face],b=3*ix[3*face+1],c=3*ix[3*face+2];
+            if(after(p,a,b)){int t=a;a=b;b=t;}
+            if(after(p,b,c)){int t=b;b=c;c=t;}
+            if(after(p,a,b)){int t=a;a=b;b=t;}
+            return new Triangle(p[a]+0.,p[a+1]+0.,p[a+2]+0.,
+                                p[b]+0.,p[b+1]+0.,p[b+2]+0.,
+                                p[c]+0.,p[c+1]+0.,p[c+2]+0.);
+        }
+    }
+
+    private static void prioritizeDistinct(double[] p,int[] ix,Integer[] order,double[] scores){
+        var counts=new HashMap<Triangle,Integer>();
+        int[] copy=new int[order.length];
+        boolean repeated=false;
+        for(int face:order){
+            if(scores[face]==0){copy[face]=Integer.MAX_VALUE;continue;}
+            copy[face]=counts.merge(Triangle.of(p,ix,face),1,Integer::sum);
+            if(copy[face]>1)repeated=true;
+        }
+        // Stable sort preserves exposure/area order within each pass. Keep
+        // spare slots for second copies before third copies, etc. Coincident
+        // parts can separate later, so never merge vertices or rerank a pose.
+        if(repeated)Arrays.sort(order,Comparator.comparingInt(i->copy[i]));
     }
     public Surface select(Surface pose,int limit) throws IOException {
         if(pose.faceCount()!=original)throw new IOException("Different topology");

@@ -9,6 +9,7 @@ import perfecthitbox.*;
 /** One isolated recording. Workers receive only detached geometry or quantized snapshots. */
 final class PoseRecorder {
     private final Mob prototype;
+    private final int state;
     private Mob current;
     private final short[][][] frames=new short[9][MotionCurves.TICKS][];
     private final short[][] delayed=new short[4][];
@@ -38,8 +39,19 @@ final class PoseRecorder {
     boolean waiting(){return ranking!=null && !ranking.isDone();}
     private static final class ChangedTopology extends IOException {}
     PoseRecorder(Mob mob){
+        this(mob,PoseBundle.NONE);
+    }
+    PoseRecorder(Mob mob,int state){
         prototype=mob;
-        if(ModelScale.canVary(mob))scales=new UniformScale.Sample[4];
+        this.state=state;
+        if(state==PoseBundle.NONE && ModelScale.canVary(mob))scales=new UniformScale.Sample[4];
+    }
+    boolean canBranch(){return scaleField<0;}
+    private Mob create(Minecraft mc) throws IOException {
+        var m=(Mob)prototype.getType().create(mc.level);
+        if(m==null || m.isAddedToLevel())throw new IOException("Missing detached prototype");
+        if(state!=PoseBundle.NONE && !ModelScale.enable(m,state))throw new IOException("Unsupported state");
+        return m;
     }
 
     // Sample one detached prototype per scheduling unit. Some renderers
@@ -70,7 +82,7 @@ final class PoseRecorder {
     private short[] sample(Minecraft mc,int body,int key,int age,int id) throws IOException {
         boolean fresh=age==0 || current==null;
         if(fresh){
-            current=(Mob)prototype.getType().create(mc.level);
+            current=create(mc);
             if(id>=0){
                 if(current.isAddedToLevel() || current.isMultipartEntity())throw new IOException("Registered prototype");
                 current.setId(id);
@@ -135,7 +147,7 @@ final class PoseRecorder {
         return MotionCurves.quantize(surface,w,h);
     }
     private short[] observer(Minecraft mc,int azimuth,int elevation) throws IOException {
-        var m=(Mob)prototype.getType().create(mc.level);
+        var m=create(mc);
         m.tickCount=1;
         var eye=mc.gameRenderer.getMainCamera().getPosition();
         double u=(azimuth/48.-.5)*Math.PI*2,v=(elevation-4)*Math.PI/8;

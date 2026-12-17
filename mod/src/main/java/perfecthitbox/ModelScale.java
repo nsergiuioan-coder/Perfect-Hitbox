@@ -1,15 +1,18 @@
 package perfecthitbox;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import perfecthitbox.mixin.SyncedFields;
 
 /** Read the actual declared field only. Do not construct an untyped accessor
  * from a received index, consume dirty flags or initialize entity data. */
 public final class ModelScale {
+    private static final int MAX_FLAGS=12;
     private ModelScale(){}
     private static int first(){
         return SyncedFields.perfecthitbox$registry().getLastIdFor(Mob.class)+1;
@@ -43,5 +46,75 @@ public final class ModelScale {
             if(Double.isFinite(value))result.put(i,value);
         }
         return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static SynchedEntityData.DataItem<Boolean> booleanItem(SynchedEntityData.DataItem<?>[] items,int id){
+        if(id<first() || id>254 || id>=items.length)return null;
+        var item=items[id];
+        if(item==null || item.getAccessor().id()!=id ||
+           item.getAccessor().serializer()!=EntityDataSerializers.BOOLEAN ||
+           !(item.getValue() instanceof Boolean))return null;
+        return (SynchedEntityData.DataItem<Boolean>)item;
+    }
+
+    /** Server selection reads only the current authoritative state. */
+    public static boolean flag(Mob mob,int selector){
+        if(selector==PoseBundle.NONE)return false;
+        if(selector==PoseBundle.BABY)return mob.isBaby();
+        var item=booleanItem(entries(mob),selector);
+        return item!=null && item.getValue();
+    }
+
+    private static boolean detached(Entity e){
+        return e.level()!=null && e.level().isClientSide() && !e.isAddedToLevel() &&
+            !e.isRemoved() && !e.isPassenger() && !e.isVehicle() && e.level().getEntity(e.getId())!=e;
+    }
+    private static boolean prototype(Mob mob){
+        if(!detached(mob))return false;
+        if(!mob.isMultipartEntity())return true;
+        var parts=mob.getParts();
+        if(parts==null || parts.length==0)return false;
+        for(var part:parts){
+            if(part==null || part.getParent()!=mob || part.level()!=mob.level() || !detached(part))return false;
+        }
+        return true;
+    }
+    private static boolean canSetBaby(Mob mob){
+        if(mob.isMultipartEntity() || mob.isBaby())return false;
+        try{
+            return mob.getClass().getMethod("setBaby",boolean.class).getDeclaringClass()!=Mob.class;
+        }catch(NoSuchMethodException | SecurityException | LinkageError ignored){return false;}
+    }
+
+    /** Probe only false flags on detached client prototypes. The semantic
+     * baby selector comes first so its own synchronized field cannot hide it. */
+    public static int[] states(Mob mob){
+        if(!prototype(mob))return new int[0];
+        var items=entries(mob);
+        int[] found=new int[MAX_FLAGS+1];
+        int n=0;
+        if(canSetBaby(mob))found[n++]=PoseBundle.BABY;
+        int limit=n+MAX_FLAGS;
+        for(int i=first();i<items.length && i<=254 && n<limit;i++){
+            var item=booleanItem(items,i);
+            if(item!=null && !item.getValue())found[n++]=i;
+        }
+        return Arrays.copyOf(found,n);
+    }
+
+    /** One throwaway client prototype per probe. Multipart entities only
+     * permit direct boolean writes with no callbacks or dimension refresh. */
+    public static boolean enable(Mob mob,int selector){
+        if(selector==PoseBundle.NONE || !prototype(mob))return false;
+        if(selector==PoseBundle.BABY){
+            if(!canSetBaby(mob))return false;
+            mob.setBaby(true);
+            return mob.isBaby();
+        }
+        var item=booleanItem(entries(mob),selector);
+        if(item==null || item.getValue())return false;
+        item.setValue(true);
+        return true;
     }
 }

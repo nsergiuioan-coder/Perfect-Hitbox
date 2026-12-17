@@ -13,6 +13,10 @@ for key in ("jar","mods","cache","out","launch"):
 cli.add_argument("--runtime-log",type=Path)
 cli.add_argument("--manifest",type=Path,help="Text file with one entity ID per line")
 cli.add_argument("--expand",action="store_true")
+cli.add_argument("--continuous",action="store_true",help="Render all simulated ticks 1..42, measuring every seventh tick")
+cli.add_argument("--control",action="store_true",help="Also measure the base profile on the identical actor (alpha.17+)")
+cli.add_argument("--import-list",type=Path,help="Files to omit and rebuild via temporary localhost DevPlayer operator (v9)")
+cli.add_argument("--generation",choices=("6","7","8","9"),help="Cache generation for raw profiles, e.g. --generation 9")
 cli.add_argument("--seed",type=int,default=424242)
 cli.add_argument("--settle",type=int,default=0,choices=range(7),help="Allow initial entity ticks before freezing")
 cli.add_argument("--check",action="store_true")
@@ -33,13 +37,15 @@ else:
         "goblins_tyranny:bard","mowziesmobs:naga","upgrade_aquatic:flare","upgrade_aquatic:thrasher"]
 
 if not 1<=len(ids)<=500:cli.error("Need 1 to 500 IDs")
-generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7") else "poses-v8"
+generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9") else "poses-v9"
+if a.generation:generation="poses-v"+a.generation
 inputs={generation:a.cache.resolve(strict=True)}
 counts={k:len(list(v.glob("*.ph"))) for k,v in inputs.items()}
 if not counts[generation]:cli.error("Use a cache containing .ph files")
 seed=a.seed
 finalize=True
 print("Synced TCP",digest,len(ids),"cases",len(deps),"dependencies",counts,flush=True)
+if a.continuous:print("Continuous render cadence, simulated ticks 1..42",flush=True)
 if a.check:raise SystemExit(0)
 
 def savecsv(path,rows):
@@ -113,6 +119,8 @@ compound=tag(10,"")+tag(3,"DataVersion")+i(3955)+listing("size",3,[i(5),i(4),i(5
 out.mkdir(parents=True,exist_ok=False)
 (out/"samples").mkdir()
 save(out/"setup.json",dict(version=product.name,sha=digest,seed=seed,ids=ids,finalize=finalize,expand=a.expand,settle=a.settle,
+    **({"continuous":True} if a.continuous else {}),
+    **({"control":True} if a.control else {}),
     profiles={k:{x.name:sha(x)for x in v.glob("*.ph")}for k,v in inputs.items()}))
 with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
     p=Path(tmp)
@@ -136,20 +144,29 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
                     z.write(path,path.relative_to(classes))
             if package=="phlab":z.writestr("data/phlab/structure/empty.nbt",gzip.compress(compound))
         save(out/(home.name+"-mods.json"),{f.name:sha(f)for f in mods.glob("*.jar")})
+    missing=set(a.import_list.read_text().splitlines()) if a.import_list else set()
+    if missing:
+        if not missing<={f.name for f in inputs["poses-v9"].glob("*.ph")}:raise ValueError("Unknown input profile")
+        (p/"missing").write_text("\n".join(sorted(missing)))
+        save(out/"omitted.json",sorted(missing))
     for key,source in inputs.items():
         dst=game/"config/perfecthitbox"/key
         dst.mkdir(parents=True)
-        for profile in source.glob("*.ph"):shutil.copy(profile,dst)
+        for profile in source.glob("*.ph"):
+            if key!="poses-v9" or profile.name not in missing:shutil.copy(profile,dst)
     (p/"ids").write_text("\n".join(ids))
     (game/"server.properties").write_text("server-ip=127.0.0.1\nserver-port=0\n")
     (client/"options.txt").write_text("version:3465\nrenderDistance:4\nmaxFps:60\nfullscreen:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\ntutorialStep:none\nonboardAccessibility:false\nskipMultiplayerWarning:true\n")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0));port=sock.getsockname()[1]
     common={"lab.port":port,"lab.sync":p,"lab.seed":seed,"lab.finalize":str(finalize).lower(),"lab.settle":a.settle}
+    if a.continuous:common["lab.continuous"]="true"
+    if a.control:common["lab.control"]="true"
+    if missing:common["lab.import"]="true"
     servercmd=launch.command(p,{**common,"lab.expand":str(a.expand).lower(),"neoforge.gameTestServer":"true",
         "neoforge.enabledGameTestNamespaces":"phlab"},True)
     clientcmd=launch.command(p,common)
-    limit=min(1510,145+len(ids)*5)
+    limit=min(1510,145+len(ids)*5+(120 if missing else 0))
     def server():
         try:hidden(servercmd,game,out/"server.log",seconds=limit+10)
         finally:(p/"stop").touch()
@@ -163,6 +180,11 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
     finally:
         for path in p.glob("*.json"):shutil.copy(path,out/"samples")
         for path in p.glob("seen*"):shutil.copy(path,out/"samples")
+        if missing:
+            (out/"imported").mkdir(exist_ok=True)
+            for name in missing:
+                file=game/"config/perfecthitbox/poses-v9"/name
+                if file.exists():shutil.copy(file,out/"imported")
         for path in p.glob("mesh*.bin"):shutil.copy(path,out/"samples")
         print("Logs and diagnostics",out,flush=True)
         measured=report()

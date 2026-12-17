@@ -16,6 +16,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Mob;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
@@ -32,7 +33,7 @@ public final class Transitions {
     private static int faces,units;
     private static Path directory;
     private record Observation(UUID key,int state,String variant){}
-    private record Pending(UUID key,int entity,UUID uuid,int tick){}
+    private record Pending(UUID key,int entity,UUID uuid,int tick,PoseProfile base){}
     public record Request(int entity,UUID uuid,int state) implements CustomPacketPayload {
         public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","observe1"));
         public Type<Request> type(){return TYPE;}
@@ -87,12 +88,19 @@ public final class Transitions {
         faces+=pose.faces();units+=pose.cost();
     }
 
+    // The transition cache key does not encode arbitrary synchronized flags.
+    // Only the base pose may record or reuse a transition.
+    private static PoseProfile transitionBase(Mob mob){
+        var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
+        var base=PoseSync.get(id);
+        return base!=null && PoseSync.get(id,mob)==base?base:null;
+    }
+
     @SubscribeEvent public static void track(PlayerEvent.StartTracking event){
         if(directory==null || !(event.getEntity() instanceof ServerPlayer p) ||
            !(event.getTarget() instanceof Mob mob) || !RemoteTimingServer.eligible(p) ||
            mob.isPassenger() || mob.isMultipartEntity())return;
-        var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
-        var base=PoseSync.get(id);
+        var base=transitionBase(mob);
         if(base==null || !base.moving() || base.scaleField()>=0 || base.idMotion()!=null)return;
         var obs=identify(mob,state(mob));
         tracked.put(mob,obs);
@@ -111,8 +119,19 @@ public final class Transitions {
         int now=p.getServer().getTickCount();
         Pending old=pending.get(p);
         if(old!=null && now-old.tick()<=100)return;
-        pending.put(p,new Pending(obs.key(),mob.getId(),mob.getUUID(),now));
+        pending.put(p,new Pending(obs.key(),mob.getId(),mob.getUUID(),now,base));
         PacketDistributor.sendToPlayer(p,new Request(mob.getId(),mob.getUUID(),obs.state()));
+    }
+    // A mob can switch to the alternate and back before the reply arrives.
+    @SubscribeEvent public static void tick(ServerTickEvent.Post event){
+        if(pending.isEmpty())return;
+        int now=event.getServer().getTickCount();
+        pending.entrySet().removeIf(entry->{
+            var p=entry.getKey();
+            var job=entry.getValue();
+            return p==null || now-job.tick()>100 || !(p.serverLevel().getEntity(job.entity()) instanceof Mob mob) ||
+                !job.uuid().equals(mob.getUUID()) || transitionBase(mob)!=job.base();
+        });
     }
     @SubscribeEvent public static void stop(PlayerEvent.StopTracking event){
         if(event.getEntity() instanceof ServerPlayer p){
@@ -128,7 +147,8 @@ public final class Transitions {
         int age=p.getServer().getTickCount()-job.tick();
         if(age<MotionCurves.TICKS-3 || age>100 || msg.data().length==0 || files.size()>=LIMIT ||
            cache.containsKey(job.key()) || !(p.serverLevel().getEntity(job.entity()) instanceof Mob mob) ||
-           !mob.getUUID().equals(job.uuid()) || !mob.isAlive() || !identify(mob,state(mob)).key().equals(job.key()))return;
+           !mob.getUUID().equals(job.uuid()) || !mob.isAlive() || transitionBase(mob)!=job.base() ||
+           !identify(mob,state(mob)).key().equals(job.key()))return;
         try{
             var pose=decode(msg.data());
             Files.createDirectories(directory);
@@ -148,7 +168,7 @@ public final class Transitions {
            Math.abs(head)>2 || Math.abs(mob.getXRot())>2)return base;
         var obs=tracked.get(mob);
         if(obs==null || state(mob)!=obs.state() || !cache.containsKey(obs.key()) ||
-            !Objects.equals(Variants.identity(mob),obs.variant()))return base;
+            base!=transitionBase(mob) || !Objects.equals(Variants.identity(mob),obs.variant()))return base;
         return cache.get(obs.key());
     }
 }

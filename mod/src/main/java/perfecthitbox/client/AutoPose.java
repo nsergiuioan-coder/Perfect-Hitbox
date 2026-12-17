@@ -16,7 +16,7 @@ import perfecthitbox.*;
 
 @EventBusSubscriber(modid="perfecthitbox",value=Dist.CLIENT)
 public final class AutoPose {
-    private static final Queue<ResourceLocation> queue=new ArrayDeque<>();
+    private static final Queue<PoseSync.Request> queue=new ArrayDeque<>();
     private static final Set<ResourceLocation> seen=new HashSet<>();
     private static final Queue<Variants.Request> variants=new ArrayDeque<>();
     private static CompletableFuture<Variants.Reply> variantJob;
@@ -50,15 +50,17 @@ public final class AutoPose {
             }
         });
     }
-    public static void request(ResourceLocation id) {
-        if(connected() && BuiltInRegistries.ENTITY_TYPE.containsKey(id) && seen.add(id))queue.add(id);
+    public static void request(PoseSync.Request request) {
+        var id=request.id();
+        if(request.ticket()>0 && request.ticket()<=0x3fffffff && connected() &&
+                BuiltInRegistries.ENTITY_TYPE.containsKey(id) && seen.add(id))queue.add(request);
     }
 
     // At most one encoding and one recording. The latter can finish while
     // the former runs, but cannot be submitted until its predecessor is sent.
-    private record Encoding(ResourceLocation id, CompletableFuture<byte[]> data) {}
-    private static PoseRecorder recorder;
-    private static ResourceLocation current;
+    private record Encoding(PoseSync.Request request, CompletableFuture<byte[]> data) {}
+    private static StateRecorder recorder;
+    private static PoseSync.Request current;
     private static Encoding packed;
     private static boolean recorded,variantTurn=true;
     private static long workNs,lastFrameNs,credit;
@@ -84,9 +86,10 @@ public final class AutoPose {
         var ready=packed;
         packed=null;
         try{
-            PacketDistributor.sendToServer(new PoseSync.Response(ready.id(),ready.data().join()));
+            for(var part:PoseSync.Response.parts(ready.request(),ready.data().join()))
+                PacketDistributor.sendToServer(part);
         }catch(RuntimeException | LinkageError ex){
-            com.mojang.logging.LogUtils.getLogger().warn("No automatic collision profile for {}: {}",ready.id(),ex.toString());
+            com.mojang.logging.LogUtils.getLogger().warn("No automatic collision profile for {}: {}",ready.request().id(),ex.toString());
         }
     }
     private static void sendVariant(){
@@ -106,10 +109,10 @@ public final class AutoPose {
     private static void record(Minecraft mc,long start,long budget) throws java.io.IOException {
         if(current==null){
             var key=queue.remove();
-            var type=BuiltInRegistries.ENTITY_TYPE.get(key);
+            var type=BuiltInRegistries.ENTITY_TYPE.get(key.id());
             if(!(type.create(mc.level) instanceof Mob mob) || (mob.isMultipartEntity() && !Melee.canTargetBody(mob)))return;
             current=key;
-            recorder=new PoseRecorder(mob);
+            recorder=new StateRecorder(mob);
         }
         while(!recorded && !recorder.waiting() && System.nanoTime()-start<budget)
             recorded=recorder.advance(mc);
@@ -166,7 +169,7 @@ public final class AutoPose {
     }
     public static long workNs(){return workNs;}
     public static byte[] build(Minecraft mc,Mob mob) throws java.io.IOException {
-        var job=new PoseRecorder(mob);
+        var job=new StateRecorder(mob);
         while(!job.advance(mc)){
             if(job.waiting())java.util.concurrent.locks.LockSupport.parkNanos(100000L);
         }

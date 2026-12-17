@@ -228,7 +228,9 @@ public final class Melee {
             double width=mob.getBbWidth(),height=mob.getBbHeight();
             var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
             String name=id.toString();
-            var profile=Variants.lookup(mob,PoseSync.get(id));
+            // Named variants retain their own geometry. Only the fallback
+            // for a mob without such a variant uses the current bundle flag.
+            var profile=Variants.lookup(mob,PoseSync.get(id,mob));
             if(profile!=null && profile.scaleField()>=0){
                 double scale=PoseSync.scale(mob);
                 if(!Double.isFinite(scale))profile=null;
