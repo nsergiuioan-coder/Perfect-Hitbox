@@ -17,7 +17,13 @@ public final class MotionCurves {
     final short[][] paths;
     final short[][] slots;
     final double extent;
+    final int[] staticValues;
     MotionCurves(int start,int period,int step,int count,short[][] paths,short[][] slots,int bound,double scale,boolean ageDriven,byte[][] schedule) {
+        this(start,period,step,count,paths,slots,bound,scale,ageDriven,schedule,null);
+    }
+    private MotionCurves(int start,int period,int step,int count,short[][] paths,short[][] slots,int bound,double scale,
+                         boolean ageDriven,byte[][] schedule,int[] staticValues) {
+        this.staticValues=staticValues;
         this.ageDriven=ageDriven;
         this.schedule=schedule;
         this.start=start;this.period=period;this.step=step;this.count=count;
@@ -49,6 +55,50 @@ public final class MotionCurves {
         }
         return packed;
     }
+    // A flat face near a ray can flip a whole row of contacts after rounding
+    // to 16 bits. Store a wider dictionary when it fits the same wire budget.
+    private static final int GRID=1<<22;
+    public static int[] fixed(Surface s,double width,double height) throws IOException {
+        if(s.faceCount()<1 || s.faceCount()>PoseProfile.MAX_FACES || !(width>0 && height>0))
+            throw new IOException("Invalid geometry");
+        int[] values=new int[9*s.faceCount()];
+        int offset=0;
+        for(int p:s.indices())for(int k=0;k<3;k++){
+            double v=s.xyz()[3*p+k]/(k==1?height:width);
+            if(!Double.isFinite(v) || Math.abs(v)>8)throw new OutsideBounds();
+            values[offset++]=(int)Math.round(v*GRID);
+        }
+        return values;
+    }
+    public static byte[] fixedStatic(int[][] frames,boolean rotates) throws IOException {
+        if(frames.length!=ANGLES || frames[0]==null)return null;
+        int n=frames[0].length;
+        if(n==0 || n%9!=0 || n>9*PoseProfile.MAX_FACES)return null;
+        var dict=new LinkedHashMap<Integer,Integer>();
+        var slots=new short[ANGLES][n];
+        for(int i=0;i<ANGLES;i++){
+            if(frames[i]==null || frames[i].length!=n)return null;
+            for(int j=0;j<n;j++){
+                int value=frames[i][j];
+                if(value< -8*GRID || value>8*GRID)throw new OutsideBounds();
+                int slot=dict.computeIfAbsent(value,k->dict.size());
+                if(slot>=MAX_CURVES)return null;
+                slots[i][j]=(short)slot;
+            }
+        }
+        var data=new ByteArrayOutputStream();
+        try(var out=new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(data)))){
+            out.writeInt(0x50485036);
+            out.writeBoolean(rotates);out.writeBoolean(false);out.writeShort(n/9);
+            out.writeByte(0);out.writeByte(0);out.writeByte(0);out.writeShort(dict.size());
+            out.writeByte(0);out.writeByte(0);out.writeByte(3);
+            for(int v:dict.keySet())out.writeInt(v);
+            for(int i=0;i<ANGLES;i++)for(int j=0;j<n;j++)
+                out.writeShort(slots[i][j]-(i==0?0:slots[i-1][j]));
+        }
+        return data.size()<=PoseProfile.MAX_BYTES?data.toByteArray():null;
+    }
+
     /** A smaller normalized model can use two extra bits in the same shorts. */
     public static byte[] fineStatic(short[][] angles,boolean rotates) throws IOException {
         var frames=new short[ANGLES][1][];
@@ -60,6 +110,18 @@ public final class MotionCurves {
     }
     public static byte[] encode(short[][][] frames,boolean rotates,int start,int period) throws IOException {
         return encode(frames,rotates,start,period,false);
+    }
+    // Keep every vertex paired with the original mesh. Temporal decimation
+    // is preferable to dropping faces from a displacement field.
+    static byte[] walkDelta(short[][] path,int budget)throws IOException{
+        if(budget<1024)return null;
+        var frames=new short[ANGLES][][];
+        Arrays.fill(frames,path);
+        for(int[] trial:new int[][]{{1,0},{1,2},{1,3},{2,2},{2,3}}){
+            var data=attempt(frames,true,12,0,false,true,null,trial[0],trial[1],0);
+            if(data!=null && data.length<=budget)return data;
+        }
+        return null;
     }
     public static byte[] encode(short[][][] frames,boolean rotates,int start,int period,boolean view) throws IOException {
         return encode(frames,rotates,start,period,view,start==12 && period==0,null);
@@ -195,7 +257,7 @@ public final class MotionCurves {
         int mode=compact?in.readUnsignedByte():start==12 && period==0?1:0;
         if(mode>2 || (compact && mode!=0 && step==0))throw new IOException("Invalid clock mode");
         int precision=format==0x50485036?in.readUnsignedByte():0;
-        if(precision>2 || precision==1 && (step!=0 || shift!=0) || precision==2 && (step==0 || shift==0))
+        if(precision>3 || (precision==1 || precision==3) && (step!=0 || shift!=0) || precision==2 && (step==0 || shift==0))
             throw new IOException("Invalid precision mode");
         byte[][] schedule=null;
         if(mode==2){
@@ -213,7 +275,15 @@ public final class MotionCurves {
         int count=step==0?1:1+(TICKS-1)/step;
         short[][] paths=new short[count][size];
         int bound=0;
+        int[] fixed=precision==3?new int[size]:null;
         for(int j=0;j<size;j++){
+            if(fixed!=null){
+                int v=in.readInt();
+                if(v< -8*GRID || v>8*GRID)throw new IOException("Static geometry outside bounds");
+                bound=Math.max(bound,Math.abs(v));
+                fixed[j]=v;
+                continue;
+            }
             int value=0;
             for(int t=0;t<count;t++){
                 value=(short)(value+in.readShort());
@@ -231,7 +301,8 @@ public final class MotionCurves {
             if(id<0 || id>=size)throw new IOException("Invalid trajectory index");
             slots[i][j]=(short)id;
         }
-        if(in.read()!=-1 || bound==0 || bound>8*4095)throw new IOException("Invalid collision data");
+        if(in.read()!=-1 || bound==0 || fixed==null && bound>8*4095)throw new IOException("Invalid collision data");
+        if(fixed!=null)return new MotionCurves(0,0,0,1,paths,slots,bound,GRID,false,null,fixed);
         return new MotionCurves(start,period,step,count,paths,slots,bound,precision==1?16380.:4095.,mode==1,schedule);
     }
     int phase(int elapsed,int firstUpdate) {
@@ -240,13 +311,18 @@ public final class MotionCurves {
             return schedule[firstUpdate][elapsed/firstUpdate-1];
         int delay=Math.max(0,firstUpdate-start);
         int tick=Math.max(0,elapsed-delay);
+        // Preserve actual samples while the original cadence is available.
+        // On a strided loop the first interpolated pose can straddle the
+        // startup animation, so use its next full-cycle equivalent instead.
+        if(firstUpdate==1 && tick<TICKS)return tick;
         if(period>0 && tick>=start+period){
             int cycle=period;
             if(firstUpdate>1 && firstUpdate<=12)cycle=((period+firstUpdate-1)/firstUpdate)*firstUpdate;
             tick=start+(tick-start)%cycle;
             if(tick>=start+period)tick=start;
+            if(firstUpdate==1 && tick/step*step<start && tick+period<TICKS)tick+=period;
         }
         return Math.min(tick,TICKS-1);
     }
-    int cost(){return paths.length*paths[0].length+slots.length*slots[0].length;}
+    int cost(){return (staticValues==null?0:2*staticValues.length)+paths.length*paths[0].length+slots.length*slots[0].length;}
 }

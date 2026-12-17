@@ -283,6 +283,8 @@ public final class Melee {
                     }
                 }
                 int elapsed=0,first=1;
+                WalkTransition transition=null;
+                RemoteMotion.Walk walk=null;
                 if(profile!=null && profile.moving()){
                     Clock clock=clocks.computeIfAbsent(player,k->new WeakHashMap<>()).computeIfAbsent(mob,k->new Clock(0));
                     elapsed=clock.elapsed(mob.tickCount,profile.followsAge());
@@ -308,9 +310,18 @@ public final class Melee {
                         elapsed=FrameSync.phase(player,clock.start,phase.elapsed());
                         first=phase.firstUpdate();
                         profile=Transitions.lookup(mob,profile,elapsed,head);
+                        transition=Transitions.walk(profile);
+                        if(transition!=null){
+                            Trail trail=trails.get(mob);
+                            if(trail!=null && trail.remote!=null)
+                                walk=trail.remote.walk(player.getServer().getTickCount(),clock.start,
+                                    FrameSync.walkFrames(player,clock.start,elapsed),mob.getX(),mob.getY(),mob.getZ(),
+                                    mob.getBbWidth(),mob instanceof net.minecraft.world.entity.animal.FlyingAnimal,position);
+                        }
                     }
                 }
-                double t=profile!=null ? profile.distance(ray,width,height,mob.yBodyRot,head,pitch,elapsed,first,mob.getId())
+                double t=walk!=null && walk.speed()>0 ? transition.distance(ray,width,height,mob.yBodyRot,elapsed,walk)
+                    : profile!=null ? profile.distance(ray,width,height,mob.yBodyRot,head,pitch,elapsed,first,mob.getId())
                     : PROFILES.distance(name,ray,width,height,mob.yBodyRot,head);
                 if(!(t<=reach))return null;
                 if(multipart){

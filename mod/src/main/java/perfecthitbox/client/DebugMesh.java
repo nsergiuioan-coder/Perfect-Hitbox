@@ -55,7 +55,11 @@ public final class DebugMesh implements MultiBufferSource,SurfaceSections.Segmen
         return new DebugMesh(buffers,entity,pose);
     }
     public MultiBufferSource layer(RenderLayer<?,?> layer){
-        return Capture.layerKind(layer)==RenderPass.SKIP ? delegate : this;
+        return switch(Capture.layerKind(layer)){
+            case SKIP -> delegate;
+            case BODY -> this;
+            case AMBIGUOUS -> new LayerBuffers(this,delegate);
+        };
     }
     @Override public VertexConsumer getBuffer(RenderType type){
         var original=delegate.getBuffer(type);

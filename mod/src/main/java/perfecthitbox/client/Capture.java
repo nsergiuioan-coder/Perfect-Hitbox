@@ -111,7 +111,8 @@ public final class Capture implements MultiBufferSource {
     public MultiBufferSource layer(RenderLayer<?, ?> layer) {
         RenderPass kind = layerKind(layer);
         // An inactive layer may render nothing. Mark ambiguity only on a real request.
-        return type -> buffer(type, kind, false);
+        MultiBufferSource geometry = type -> buffer(type, kind, false);
+        return kind == RenderPass.AMBIGUOUS ? new LayerBuffers(geometry, delegate) : geometry;
     }
 
     private VertexConsumer buffer(RenderType type, RenderPass layer, boolean root) {

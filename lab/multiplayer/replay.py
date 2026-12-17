@@ -1,5 +1,5 @@
 """Filter diagnostics to rows that reproduce all six observed server masks."""
-import csv, io, json, subprocess, sys, tempfile, time
+import struct, csv, io, json, subprocess, sys, tempfile, time
 from pathlib import Path
 from collections import defaultdict
 
@@ -15,7 +15,13 @@ def choose(meta,m):
     fields=m["synced"]
     selectors=meta.get("selectors","").split("|")
     keys=meta.get("statekeys","").split("|")
-    for i,(selector,key) in enumerate(zip(selectors,keys,strict=True)):
+    shifted=bool(int(fields.get("0",0))&2)
+    def priority(i):
+        selector=int(selectors[i] or 0)
+        return 0 if selector>=1536 else 1 if selector==1280 else 2
+    order=sorted(range(len(selectors)),key=priority)
+    for i in order:
+        selector,key=selectors[i],keys[i]
         if not selector:continue
         flag=int(selector)
         if flag==255:active=m["baby"]
@@ -24,8 +30,13 @@ def choose(meta,m):
         elif flag==511:active=m.get("equipmentKey")==int(key)
         elif flag<768:active=fields.get(str(flag-512)) is False
         elif flag<1024:active=(fields.get(str(flag-768),0)&255)==1
+        elif flag==1280:active=shifted
+        elif flag==1283:active=m["baby"] and bool(fields.get("15",0)&1)
+        elif flag==1282:active=bool(fields.get("15",0)&1)
+        elif flag==1281:active=struct.unpack(">q",struct.pack(">ff",m["width"],m["height"]))[0]==int(key)
         else:
-            name=fields.get(str(flag-1024),"")
+            if flag>=1536 and not shifted:continue
+            name=fields.get(str(flag-(1536 if flag>=1536 else 1024)),"")
             value=0xcbf29ce484222325
             for char in name:value=((value^ord(char))*0x100000001b3)&0xffffffffffffffff
             active=name and (value or 1)==(int(key)&0xffffffffffffffff)

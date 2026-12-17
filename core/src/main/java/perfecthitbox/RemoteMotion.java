@@ -3,7 +3,8 @@ package perfecthitbox;
 /** Rebuild vanilla's three-step interpolation from transmitted destinations
  * in the order received by one observer. All coordinates come from the server. */
 public final class RemoteMotion {
-    private static final int SIZE=24;
+    private static final int SIZE=56;
+    public record Walk(float speed,float phase){}
     private final double[] xyz=new double[3*SIZE];
     private final boolean[] updates=new boolean[SIZE];
     private int last,count;
@@ -29,6 +30,21 @@ public final class RemoteMotion {
         return estimate(now,tracked,frames,px,py,pz,0);
     }
     public Vec estimate(int now,int tracked,int[] frames,double px,double py,double pz,double width){
+        return replay(now,tracked,frames,px,py,pz,width,null,false);
+    }
+
+    /** Reconstruct vanilla's WalkAnimationState from the same interpolation
+     * as the attack origin, only while the complete spawn sequence exists. */
+    public Walk walk(int now,int tracked,int[] frames,double px,double py,double pz,double width,boolean flying,Vec observed){
+        if(frames==null || frames.length<3 || frames.length>MotionCurves.TICKS+1 ||
+                frames[0]<tracked || frames[0]>tracked+1 || last-count+1>tracked+1 || observed==null)return null;
+        float[] state=new float[2];
+        Vec pos=replay(now,tracked,frames,px,py,pz,width,state,flying);
+        if(pos==null || far(pos.x()-observed.x(),pos.y()-observed.y(),pos.z()-observed.z(),.002))return null;
+        return new Walk(state[0],state[1]);
+    }
+
+    private Vec replay(int now,int tracked,int[] frames,double px,double py,double pz,double width,float[] state,boolean flying){
         if(count<3 || now-last<0 || now-last>1 || frames==null ||
             far(px-ax,py-ay,pz-az,.70))return null;
         int from=Math.max(tracked,last-count+1),prev=from-1,steps=0,seen=0,first=0;
@@ -44,9 +60,16 @@ public final class RemoteMotion {
                 for(int u=prev;u!=tick;){
                     if(updates[Math.floorMod(++u,SIZE)])steps=3;
                 }
+                double ox=x,oy=y,oz=z;
                 if(steps>0){
                     x+=(xyz[k]-x)/steps;y+=(xyz[k+1]-y)/steps;z+=(xyz[k+2]-z)/steps;
                     steps--;
+                }
+                if(state!=null){
+                    double dx=x-ox,dy=flying?y-oy:0,dz=z-oz;
+                    float distance=(float)Math.sqrt(dx*dx+dy*dy+dz*dz);
+                    state[0]+=(Math.min(4*distance,1f)-state[0])*.4f;
+                    state[1]+=state[0];
                 }
             }
             prev=tick;

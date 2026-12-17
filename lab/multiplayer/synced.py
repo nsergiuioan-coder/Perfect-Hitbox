@@ -15,8 +15,9 @@ cli.add_argument("--manifest",type=Path,help="Text file with one entity ID per l
 cli.add_argument("--expand",action="store_true")
 cli.add_argument("--continuous",action="store_true",help="Render all simulated ticks 1..42, measuring every seventh tick")
 cli.add_argument("--control",action="store_true",help="Also measure the base profile on the identical actor (alpha.17+)")
-cli.add_argument("--import-list",type=Path,help="Files to omit and rebuild via temporary localhost DevPlayer operator (v11)")
-cli.add_argument("--generation",choices=("6","7","8","9","10","11"),help="Cache generation for raw profiles, e.g. --generation 11")
+cli.add_argument("--near-origin",action="store_true",help="Center the grid at x=z=0.5 instead of the GameTest anchor, preserving height")
+cli.add_argument("--import-list",type=Path,help="Files to omit and rebuild via temporary localhost DevPlayer operator (v12)")
+cli.add_argument("--generation",choices=("6","7","8","9","10","11","12"),help="Cache generation for raw profiles, e.g. --generation 12")
 cli.add_argument("--seed",type=int,default=424242)
 cli.add_argument("--settle",type=int,default=0,choices=range(7),help="Allow initial entity ticks before freezing")
 cli.add_argument("--check",action="store_true")
@@ -37,7 +38,7 @@ else:
         "goblins_tyranny:bard","mowziesmobs:naga","upgrade_aquatic:flare","upgrade_aquatic:thrasher"]
 
 if not 1<=len(ids)<=500:cli.error("Need 1 to 500 IDs")
-generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9","poses-v10","poses-v11") else "poses-v11"
+generation=a.cache.name if a.cache.name in ("poses-v6","poses-v7","poses-v8","poses-v9","poses-v10","poses-v11","poses-v12") else "poses-v12"
 if a.generation:generation="poses-v"+a.generation
 inputs={generation:a.cache.resolve(strict=True)}
 counts={k:len(list(v.glob("*.ph"))) for k,v in inputs.items()}
@@ -53,7 +54,7 @@ def savecsv(path,rows):
         writer=csv.DictWriter(f,fieldnames=list(dict.fromkeys(k for r in rows for k in r)))
         writer.writeheader();writer.writerows(rows)
 
-def report():
+def report(origin):
     poses=[];rates=[];tot=Counter()
     def differences(left,right):
         return "|".join(sorted(k for k in left.keys()|right.keys()if left.get(k)!=right.get(k)))
@@ -77,6 +78,8 @@ def report():
             for i in range(6):
                 s=server["poses"][i];c=client["poses"][i]
                 sb=s["before"];cb=c["before"]
+                if [sb[k] for k in ("x","y","z")]!=origin:
+                    raise ValueError("Measured pose does not match the recorded grid center")
                 if not(i==s["pose"]==c["pose"] and s["reach"]==c["reach"] and
                        s["eye0"]==c["eye0"] and s["eye120"]==c["eye120"] and
                        all(sb[k]==cb[k] for k in ("entity","uuid","x","y","z","tick","yaw","body","head","pitch"))):
@@ -121,6 +124,7 @@ out.mkdir(parents=True,exist_ok=False)
 save(out/"setup.json",dict(version=product.name,sha=digest,seed=seed,ids=ids,finalize=finalize,expand=a.expand,settle=a.settle,
     **({"continuous":True} if a.continuous else {}),
     **({"control":True} if a.control else {}),
+    nearOrigin=a.near_origin,
     profiles={k:{x.name:sha(x)for x in v.glob("*.ph")}for k,v in inputs.items()}))
 with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
     p=Path(tmp)
@@ -146,14 +150,14 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
         save(out/(home.name+"-mods.json"),{f.name:sha(f)for f in mods.glob("*.jar")})
     missing=set(a.import_list.read_text().splitlines()) if a.import_list else set()
     if missing:
-        if not missing<={f.name for f in inputs["poses-v11"].glob("*.ph")}:raise ValueError("Unknown input profile")
+        if not missing<={f.name for f in inputs["poses-v12"].glob("*.ph")}:raise ValueError("Unknown input profile")
         (p/"missing").write_text("\n".join(sorted(missing)))
         save(out/"omitted.json",sorted(missing))
     for key,source in inputs.items():
         dst=game/"config/perfecthitbox"/key
         dst.mkdir(parents=True)
         for profile in source.glob("*.ph"):
-            if key!="poses-v11" or profile.name not in missing:shutil.copy(profile,dst)
+            if key!="poses-v12" or profile.name not in missing:shutil.copy(profile,dst)
     (p/"ids").write_text("\n".join(ids))
     (game/"server.properties").write_text("server-ip=127.0.0.1\nserver-port=0\n")
     (client/"options.txt").write_text("version:3465\nrenderDistance:4\nmaxFps:60\nfullscreen:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\ntutorialStep:none\nonboardAccessibility:false\nskipMultiplayerWarning:true\n")
@@ -162,6 +166,7 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
     common={"lab.port":port,"lab.sync":p,"lab.seed":seed,"lab.finalize":str(finalize).lower(),"lab.settle":a.settle}
     if a.continuous:common["lab.continuous"]="true"
     if a.control:common["lab.control"]="true"
+    if a.near_origin:common["lab.nearOrigin"]="true"
     if missing:common["lab.import"]="true"
     servercmd=launch.command(p,{**common,"lab.expand":str(a.expand).lower(),"neoforge.gameTestServer":"true",
         "neoforge.enabledGameTestNamespaces":"phlab"},True)
@@ -183,9 +188,15 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
         if missing:
             (out/"imported").mkdir(exist_ok=True)
             for name in missing:
-                file=game/"config/perfecthitbox/poses-v11"/name
+                file=game/"config/perfecthitbox/poses-v12"/name
                 if file.exists():shutil.copy(file,out/"imported")
         for path in p.glob("mesh*.bin"):shutil.copy(path,out/"samples")
         print("Logs and diagnostics",out,flush=True)
-        measured=report()
+        origin=read(p/"origin") if (p/"origin").exists() else None
+        setup=read(out/"setup.json")
+        setup["gridCenter"]=origin
+        save(out/"setup.json",setup)
+        if a.near_origin and origin is not None and origin[::2]!=[0.5,0.5]:
+            raise RuntimeError("Incorrect near-origin grid center")
+        measured=report(origin)
     if not (p/"complete").exists() or not measured:raise RuntimeError("Empty or incomplete run")

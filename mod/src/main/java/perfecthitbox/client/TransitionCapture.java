@@ -14,9 +14,11 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import perfecthitbox.MotionCurves;
+import perfecthitbox.PoseProfile;
 import perfecthitbox.TransitionGeometry;
 import perfecthitbox.Transitions;
 import perfecthitbox.Variants;
+import perfecthitbox.WalkTransition;
 
 /** Observe one newly tracked mob at a time, without ticking or posing it. */
 @EventBusSubscriber(modid="perfecthitbox",value=Dist.CLIENT)
@@ -24,6 +26,16 @@ public final class TransitionCapture {
     private static final long SAMPLE_NS=8_000_000L, TOTAL_NS=24_000_000L;
     private static final byte[] SKIP=new byte[0];
     private static TransitionCapture active;
+    private static Mob walking;
+    private static float walkPhase;
+    private boolean probe=true;
+
+    public static float speed(net.minecraft.world.entity.LivingEntity entity,float original){
+        return entity==walking?WalkTransition.SPEED:original;
+    }
+    public static float phase(net.minecraft.world.entity.LivingEntity entity,float original){
+        return entity==walking?walkPhase:original;
+    }
 
     private final Transitions.Request request;
     private final ClientPacketListener connection;
@@ -32,7 +44,7 @@ public final class TransitionCapture {
     private CompletableFuture<byte[]> packed;
     private String variant;
     private float scale;
-    private long cost;
+    private long cost,baseCost;
     private int nextTick=1;
 
     private TransitionCapture(Transitions.Request request,ClientPacketListener connection,Mob mob){
@@ -97,6 +109,26 @@ public final class TransitionCapture {
         if(mob.tickCount!=nextTick)return SKIP;
         var mesh=ClickGeometry.captureProfile(mc,mob);
         geometry.add(nextTick,mesh,mob.getBbWidth(),mob.getBbHeight(),mob.yBodyRot);
+        // Only pair resting actors. Override the inputs to this one draw,
+        // without ever writing the live mob's walk state.
+        // A short startup spike is a poor predictor of the full recording.
+        // Only give up optional draws when two thirds of the budget is
+        // already spent and the remaining base draws alone need the rest.
+        long base=System.nanoTime()-start;
+        baseCost+=base;
+        long reserve=baseCost*(MotionCurves.TICKS-nextTick)/nextTick;
+        if(mesh.faceCount()>PoseProfile.MAX_FACES/2 || mob.walkAnimation.speed()!=0 ||
+                mob.walkAnimation.position()!=0 || (cost+base>=TOTAL_NS*2/3 && cost+base+reserve>=TOTAL_NS))
+            probe=false;
+        if(probe){
+            try{
+                walking=mob;
+                walkPhase=WalkTransition.STEP*(nextTick-1);
+                geometry.walking(ClickGeometry.captureProfile(mc,mob));
+            }catch(RuntimeException | LinkageError ignored){
+                probe=false;
+            }finally{walking=null;}
+        }
         long sample=System.nanoTime()-start;
         cost+=sample;
         if(sample>SAMPLE_NS || cost>TOTAL_NS)return SKIP;

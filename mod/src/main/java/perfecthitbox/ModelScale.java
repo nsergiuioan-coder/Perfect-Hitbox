@@ -111,10 +111,26 @@ public final class ModelScale {
         return hash==0?1:hash;
     }
 
+    /** The shared crouch bit belongs to Entity, outside the mod data range.
+     * Use the accessor instead of assuming a registry index or touching any
+     * other shared flags. No client-reported bit participates in selection. */
+    public static boolean matchShift(Mob mob,int selector,long key){
+        if(!mob.isShiftKeyDown())return false;
+        if(selector==PoseBundle.SHIFT)return key==0;
+        int id=selector-PoseBundle.SHIFT_TEXT;
+        return id>=0 && id<=254 && key!=0 && nameKey(mob,id)==key;
+    }
+
+    public static boolean canShift(Mob mob){
+        return detached(mob) && !mob.isMultipartEntity() && !mob.isShiftKeyDown();
+    }
+
     /** Server selection reads only the current authoritative state. */
     public static boolean flag(Mob mob,int selector){
         if(selector==PoseBundle.NONE)return false;
         if(selector==PoseBundle.BABY)return mob.isBaby();
+        if(selector==PoseBundle.NO_AI)return mob.isNoAi();
+        if(selector==PoseBundle.BABY_NO_AI)return mob.isBaby() && mob.isNoAi();
         if(selector>=PoseBundle.INT_LOW){
             var item=intItem(entries(mob),selector);
             return item!=null && (item.getValue()&255)==1;
@@ -157,9 +173,10 @@ public final class ModelScale {
     public static int[] states(Mob mob){
         if(!prototype(mob))return new int[0];
         var items=entries(mob);
-        int[] found=new int[MAX_FLAGS+1];
+        int[] found=new int[MAX_FLAGS+2];
         int n=0;
         if(canSetBaby(mob))found[n++]=PoseBundle.BABY;
+        if(!mob.isMultipartEntity() && !mob.isNoAi())found[n++]=PoseBundle.NO_AI;
         int limit=n+MAX_FLAGS;
         for(int i=first();i<items.length && i<=254 && n<limit;i++){
             var item=booleanItem(items,i);
@@ -193,6 +210,20 @@ public final class ModelScale {
     /** One throwaway client prototype per probe. Multipart entities only
      * permit direct flag writes with no callbacks or dimension refresh. */
     public static boolean enable(Mob mob,int selector){
+        if(selector==PoseBundle.BABY_NO_AI)
+            return enable(mob,PoseBundle.BABY) && enable(mob,PoseBundle.NO_AI) && mob.isBaby();
+        if(selector==PoseBundle.NO_AI){
+            // Some renderers suppress shaking or other animation with AI
+            // disabled. Use the shared mob flag only on a detached copy.
+            if(!detached(mob) || mob.isMultipartEntity() || mob.isNoAi())return false;
+            mob.setNoAi(true);
+            return mob.isNoAi();
+        }
+        if(selector==PoseBundle.SHIFT){
+            if(!canShift(mob))return false;
+            mob.setShiftKeyDown(true);
+            return mob.isShiftKeyDown();
+        }
         if(selector>=PoseBundle.INT_LOW)return probeInt(mob,selector,1);
         if(selector==PoseBundle.NONE || !prototype(mob))return false;
         if(selector==PoseBundle.BABY){

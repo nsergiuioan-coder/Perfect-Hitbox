@@ -37,7 +37,12 @@ def audit(root,filter_vanilla=None):
         if len(s['poses'])!=6 or len(c['poses'])!=6:
             raise ValueError('Incomplete pose series for '+label)
         pairs=Counter()
+        center=config.get('gridCenter')
+        if config.get('nearOrigin') and (not center or center[::2]!=[.5,.5]):
+            raise ValueError('Invalid near-origin sample for '+label)
         for i,(a,b) in enumerate(zip(s['poses'],c['poses'],strict=True)):
+            if center is not None and any([frame['before'][key] for key in ('x','y','z')]!=center for frame in (a,b)):
+                raise ValueError('Position changed for '+label)
             if a['pose']!=i or b['pose']!=i or a['reach']!=b['reach'] or a['other']:
                 raise ValueError('Invalid pose for '+label)
             if any(len(x)!=121 or set(x)-{'0','1'} for x in (a['mask'],b['mask'])):

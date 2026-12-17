@@ -115,7 +115,9 @@ public final class ClickGeometry implements MultiBufferSource {
 
     public MultiBufferSource layer(RenderLayer<?,?> layer) {
         RenderPass kind=Capture.layerKind(layer);
-        return kind==RenderPass.SKIP ? discard() : type -> buffer(type,kind,false);
+        if(kind==RenderPass.SKIP)return discard();
+        MultiBufferSource geometry=type -> buffer(type,kind,false);
+        return kind==RenderPass.AMBIGUOUS ? new LayerBuffers(geometry,null) : geometry;
     }
 
     @Override public VertexConsumer getBuffer(RenderType type) { return buffer(type,RenderPass.BODY,true); }

@@ -17,10 +17,16 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import perfecthitbox.ModelScale;
+import perfecthitbox.PoseBundle;
 
 /** Candidate synchronized names backed by related models in the active packs. */
 @EventBusSubscriber(modid="perfecthitbox",value=Dist.CLIENT)
-public record ModelNames(int id,String name) {
+public record ModelNames(int id,String name,boolean shifted) {
+    public ModelNames(int id,String name){this(id,name,false);}
+    boolean apply(Mob mob){
+        return ModelScale.setName(mob,id,name) &&
+            (!shifted || ModelScale.enable(mob,PoseBundle.SHIFT));
+    }
     private static final int LIMIT=3;
     private static final Pattern FILE=Pattern.compile("geo/([a-z0-9_]{1,64})\\.geo\\.json");
     private static final Pattern SUFFIX=Pattern.compile("_[0-9]+$");

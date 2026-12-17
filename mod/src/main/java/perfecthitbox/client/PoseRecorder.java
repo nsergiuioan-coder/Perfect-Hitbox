@@ -12,9 +12,11 @@ final class PoseRecorder {
     private final int state;
     private final DefaultGear gear;
     private final ModelNames named;
+    private final VariantSize size;
     private Mob current;
     private final short[][][] frames=new short[9][MotionCurves.TICKS][];
     private final short[][] delayed=new short[4][];
+    private final int[][] fixed=new int[9][];
     private final short[][] precise=new short[9][];
     private static final int[] PROBES={10,23,37};
     private long ageError,relativeError;
@@ -28,6 +30,8 @@ final class PoseRecorder {
     private boolean moving,rotates=true,view,preserveSlots,rigid,clip;
     private Surface neutral;
     private boolean bends;
+    private short[] positiveYaw;
+    private LocalYaw localYaw;
     private short[][] bodyFrames;
     private int bodyIndex;
     private int warmup;
@@ -47,17 +51,21 @@ final class PoseRecorder {
         this(mob,state,null,null);
     }
     PoseRecorder(Mob mob,int state,DefaultGear gear,ModelNames named){
+        this(mob,state,gear,named,null);
+    }
+    PoseRecorder(Mob mob,int state,DefaultGear gear,ModelNames named,VariantSize size){
         prototype=mob;
         this.state=state;
         this.gear=gear;
         this.named=named;
+        this.size=size;
         if(state==PoseBundle.NONE && ModelScale.canVary(mob))scales=new UniformScale.Sample[4];
     }
     boolean canBranch(){return scaleField<0;}
     private Mob create(Minecraft mc) throws IOException {
         var m=(Mob)prototype.getType().create(mc.level);
         if(m==null || m.isAddedToLevel())throw new IOException("Missing detached prototype");
-        if(state!=PoseBundle.NONE && !(named!=null?ModelScale.setName(m,named.id(),named.name()):
+        if(state!=PoseBundle.NONE && !(size!=null?size.apply(m):named!=null?named.apply(m):
                 gear!=null?gear.apply(m):ModelScale.enable(m,state)))
             throw new IOException("Unsupported state");
         return m;
@@ -151,8 +159,10 @@ final class PoseRecorder {
         }
         if(surface.faceCount()!=neutral.faceCount())throw new ChangedTopology();
         if(budget!=null)surface=budget.select(surface,PoseProfile.MAX_FACES);
-        if(angle>=0 && angle<9 && !moving && !view)
+        if(angle>=0 && angle<9 && !moving && !view){
             precise[angle]=MotionCurves.fine(surface,w,h);
+            fixed[angle]=MotionCurves.fixed(surface,w,h);
+        }
         return MotionCurves.quantize(surface,w,h);
     }
     private short[] observer(Minecraft mc,int azimuth,int elevation) throws IOException {
@@ -233,24 +243,25 @@ final class PoseRecorder {
         }
         catch(ChangedTopology ex){
             if(angle>=9){sparse=null;ageDriven=false;return true;}
+            // Faces can briefly collapse during an animation. Retain their
+            // slots before considering an initialization draw that advances time.
+            if(!preserveSlots){
+                preserveSlots=true;
+                restart();
+                return false;
+            }
             if(!prime){
                 prime=true;
                 restart();
                 return false;
             }
-            if(preserveSlots){
-                // A renderer genuinely swapped meshes. Keep a single valid
-                // neutral capture instead of mixing incompatible poses.
-                rigid=true;
-                return true;
-            }
-            preserveSlots=true;
-            restart();
-            return false;
+            // Never mix incompatible topologies in one trajectory.
+            rigid=true;
+            return true;
         }
     }
     private void restart(){
-        neutral=null;budget=null;current=null;ranking=null;
+        neutral=null;budget=null;current=null;ranking=null;positiveYaw=null;localYaw=null;
         moving=view=ageDriven=false;rotates=true;
         ageError=relativeError=0;sparse=null;gap=2;
         idSamples=null;idIndex=0;
@@ -275,6 +286,10 @@ final class PoseRecorder {
                 for(short[] s:delayed)if(!Arrays.equals(s,frames[4][0]))moving=true;
                 angle=moving && scaleField<0 && !prototype.isMultipartEntity()?-3:-1;tick=0;
             }
+        }else if(angle==-4){
+            localYaw=LocalYaw.infer(frames[4][0],positiveYaw,sample(mc,-90,4,0));
+            positiveYaw=null;
+            angle=0;
         }else if(angle==-1){
             var a=frames[4][0];var b=sample(mc,90,4,0);
             double fixed=0,turned=0;
@@ -284,6 +299,11 @@ final class PoseRecorder {
             }
             rotates=fixed>=turned*.5;
             bends=turned>4*a.length && turned<fixed;
+            if(bends && rotates && moving && !clip && budget==null && scaleField<0){
+                positiveYaw=b;
+                angle=-4;
+                return false;
+            }
             if(!moving && rotates)view=observerDependent(mc);
             angle=0;
         }else{
@@ -377,6 +397,11 @@ final class PoseRecorder {
     }
     byte[] encode() throws IOException {
         var data=geometry();
+        if(localYaw!=null){
+            var base=PoseProfile.read(data);
+            if(base.moving() && base.idMotion()==null && base.faces()*9==frames[4][0].length)
+                return localYaw.wrap(data);
+        }
         if(retention!=null && retention.confirmed() && data.length<=PoseProfile.MAX_BYTES-4)
             return PoseProfile.withInitialAngles(data);
         return scaleField<0?data:PoseProfile.scaled(data,scaleField);
@@ -397,6 +422,8 @@ final class PoseRecorder {
     private byte[] encodeMotion() throws IOException {
         if(view)return MotionCurves.encode(frames,rotates,0,0,true);
         if(!moving) {
+            byte[] exact=MotionCurves.fixedStatic(fixed,rotates);
+            if(exact!=null)return exact;
             byte[] fine=MotionCurves.fineStatic(precise,rotates);
             if(fine!=null)return fine;
             var single=new short[9][1][];

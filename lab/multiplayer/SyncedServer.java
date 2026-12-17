@@ -271,8 +271,10 @@ public class SyncedServer extends SyncGrid {
         if(!FMLEnvironment.dist.isDedicatedServer())throw new AssertionError();
         var level=h.getLevel();
         var server=level.getServer();
-        var origin=h.absolutePos(new BlockPos(2,45,2));
+        var anchor=h.absolutePos(new BlockPos(2,45,2));
+        var origin=Boolean.getBoolean("lab.nearOrigin")?new BlockPos(0,anchor.getY(),0):anchor;
         x=origin.getX()+.5;y=origin.getY();z=origin.getZ()+.5;
+        send("origin",List.of(x,y,z));
         for(int cx=(origin.getX()-24)>>4;cx<=(origin.getX()+24)>>4;cx++)
             for(int cz=(origin.getZ()-26)>>4;cz<=(origin.getZ()+22)>>4;cz++)
                 level.setChunkForced(cx,cz,true);
@@ -290,7 +292,7 @@ public class SyncedServer extends SyncGrid {
                 if(state==-1){
                     boolean ready=true;
                     for(String file:Files.readAllLines(dir.resolve("missing"))){
-                        if(!Files.isRegularFile(Path.of("config/perfecthitbox/poses-v11",file)))ready=false;
+                        if(!Files.isRegularFile(Path.of("config/perfecthitbox/poses-v12",file)))ready=false;
                     }
                     if(!ready && h.getTick()<due)return;
                     server.getPlayerList().getOps().remove(player.getGameProfile());

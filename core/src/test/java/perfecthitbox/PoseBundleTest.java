@@ -93,7 +93,7 @@ class PoseBundleTest {
 
     @Test void rejectsInvalidSelectorsLengthsAndTruncation() throws IOException {
         byte[] base=plain(),valid=wire(base,0,base);
-        for(int selector:new int[]{PoseBundle.NONE,-2,511,767,1023,1279,65535}){
+        for(int selector:new int[]{PoseBundle.NONE,-2,511,767,1023,1279,1284,1535,1791,65535}){
             assertThrows(IOException.class,()->PoseBundle.pack(base,selector,base));
             assertThrows(IOException.class,()->PoseBundle.read(wire(base,selector,base)));
         }
@@ -122,13 +122,13 @@ class PoseBundleTest {
     @Test void newSelectorsAndLegacyConstructorsRoundTrip() throws IOException {
         byte[] base=plain(),alt=animated();
         assertArrayEquals(base,PoseBundle.packMany(base,List.of()));
-        for(int selector:new int[]{512,766,768,1022}){
+        for(int selector:new int[]{512,766,768,1022,1280,1282,1283}){
             var pair=PoseBundle.read(PoseBundle.pack(base,selector,alt));
             assertEquals(selector,pair.selector());
             assertEquals(0,pair.equipment());
             assertEquals(pair,new PoseBundle(pair.base(),selector,pair.alternate()));
         }
-        for(int selector:new int[]{PoseBundle.EQUIPMENT,1024,1278}){
+        for(int selector:new int[]{PoseBundle.EQUIPMENT,1024,1278,1281,1536,1790}){
             var pair=PoseBundle.read(PoseBundle.packMany(base,List.of(new Encoded(selector,-9,alt))));
             assertEquals(selector,pair.selector());
             assertEquals(-9,pair.equipment());
@@ -140,8 +140,10 @@ class PoseBundleTest {
     @Test void preservesOrderAndCountsEveryChoiceWithoutCopyingOnLookup() throws IOException {
         byte[] base=plain(),alt=animated();
         var choices=List.of(new Encoded(PoseBundle.EQUIPMENT,33,alt),
-                new Encoded(PoseBundle.TEXT+5,7,base),new Encoded(PoseBundle.TEXT+5,8,alt));
-        for(int count=2;count<=3;count++){
+                new Encoded(PoseBundle.TEXT+5,7,base),new Encoded(PoseBundle.TEXT+5,8,alt),
+                new Encoded(PoseBundle.SHIFT_TEXT+5,7,base),new Encoded(PoseBundle.SHIFT_TEXT+5,8,alt),
+                new Encoded(PoseBundle.SHIFT,0,base));
+        for(int count=2;count<=PoseBundle.MAX_CHOICES;count++){
             byte[] wire=PoseBundle.packMany(base,choices.subList(0,count));
             var bundle=PoseBundle.read(wire);
             assertEquals(count,bundle.choices().size());
@@ -174,7 +176,14 @@ class PoseBundleTest {
         var second=new Encoded(PoseBundle.INT_LOW+1,0,base);
         var third=new Encoded(PoseBundle.BABY,0,base);
         var fourth=new Encoded(PoseBundle.EQUIPMENT,1,base);
-        assertThrows(IOException.class,()->PoseBundle.packMany(base,List.of(first,second,third,fourth)));
+        var ext=PoseBundle.packMany(base,List.of(first,second,third,fourth));
+        for(int n:new int[]{0,3,7,255}){
+            var invalid=ext.clone();
+            invalid[6]=(byte)n;
+            assertThrows(IOException.class,()->PoseBundle.read(invalid));
+        }
+        var excess=java.util.stream.IntStream.range(0,7).mapToObj(i->new Encoded(i,0,base)).toList();
+        assertThrows(IOException.class,()->PoseBundle.packMany(base,excess));
         assertThrows(IOException.class,()->PoseBundle.packMany(base,List.of(first,second,first)));
         assertThrows(IOException.class,()->PoseBundle.packMany(base,List.of(fourth,fourth)));
         assertThrows(IOException.class,()->PoseBundle.packMany(base,List.of(first,new Encoded(3,77,base))));
@@ -183,7 +192,7 @@ class PoseBundleTest {
         assertThrows(IOException.class,()->PoseBundle.packMany(base,List.of(first,new Encoded(3,0,scaled))));
         byte[] multi=PoseBundle.packMany(base,List.of(first,second,third));
         assertEquals(16+4*base.length,multi.length);
-        assertEquals(120016,PoseBundle.MAX_BYTES);
+        assertEquals(210077,PoseBundle.MAX_BYTES);
         assertThrows(IOException.class,()->PoseBundle.pack(multi,1,base));
         assertThrows(IOException.class,()->PoseBundle.read(wire(base,1,multi)));
         var duplicate=ByteBuffer.wrap(multi.clone()).putShort(14,(short)first.selector()).array();

@@ -10,8 +10,10 @@ import java.util.List;
 public record PoseBundle(PoseProfile base,List<Choice> choices) {
     public static final int NONE=-1, BABY=255, BYTE_FLAG=256, LAST_BYTE_FLAG=BYTE_FLAG+254;
     public static final int EQUIPMENT=511, FALSE_FLAG=512, INT_LOW=768, TEXT=1024;
-    public static final int MAX_CHOICES=3, MAX_BYTES=4*PoseProfile.MAX_BYTES+16;
-    private static final int PAIR=0x50485831, MULTI=0x50485832, THIRD=0x8000;
+    public static final int SHIFT=1280, DIMENSIONS=1281, NO_AI=1282, BABY_NO_AI=1283, SHIFT_TEXT=1536;
+    public static final int MAX_CHOICES=6;
+    public static final int MAX_BYTES=(MAX_CHOICES+1)*PoseProfile.MAX_BYTES+5+12*MAX_CHOICES;
+    private static final int PAIR=0x50485831, MULTI=0x50485832, EXTENDED=0x50485833, THIRD=0x8000;
 
     public record Choice(int selector,long key,PoseProfile profile) {}
     public record Encoded(int selector,long key,byte[] data) {}
@@ -57,11 +59,12 @@ public record PoseBundle(PoseProfile base,List<Choice> choices) {
     }
 
     private static boolean keyed(int selector){
-        return selector==EQUIPMENT || (selector>=TEXT && selector<=TEXT+254);
+        return selector==EQUIPMENT || selector==DIMENSIONS || (selector>=TEXT && selector<=TEXT+254) ||
+                (selector>=SHIFT_TEXT && selector<=SHIFT_TEXT+254);
     }
     private static boolean valid(int selector,long key){
-        return selector>=0 && selector<=TEXT+254 && selector!=FALSE_FLAG+255 &&
-                selector!=INT_LOW+255 && keyed(selector)==(key!=0);
+        return (selector>=0 && selector<=TEXT+254 && selector!=FALSE_FLAG+255 &&
+                selector!=INT_LOW+255 || selector==SHIFT || selector==NO_AI || selector==BABY_NO_AI || keyed(selector)) && keyed(selector)==(key!=0);
     }
 
     private static int format(byte[] data){
@@ -72,7 +75,7 @@ public record PoseBundle(PoseProfile base,List<Choice> choices) {
         if(bytes==null || bytes.length==0 || bytes.length>PoseProfile.MAX_BYTES)
             throw new IOException("Invalid pose payload");
         int tag=format(bytes);
-        if(tag==PAIR || tag==MULTI)throw new IOException("Nested pose bundle");
+        if(tag==PAIR || tag==MULTI || tag==EXTENDED)throw new IOException("Nested pose bundle");
         PoseProfile profile=PoseProfile.read(bytes);
         if(paired && profile.scaleField()>=0)throw new IOException("Scaled pose in bundle");
         return profile;
@@ -92,12 +95,15 @@ public record PoseBundle(PoseProfile base,List<Choice> choices) {
     public static PoseBundle read(byte[] wire) throws IOException {
         if(wire==null || wire.length>MAX_BYTES)throw new IOException("Invalid bundle size");
         int tag=format(wire);
-        if(tag!=PAIR && tag!=MULTI)return new PoseBundle(profile(wire,false),NONE,null);
+        if(tag!=PAIR && tag!=MULTI && tag!=EXTENDED)return new PoseBundle(profile(wire,false),NONE,null);
         if(wire.length<8)throw new IOException("Truncated bundle header");
         ByteBuffer in=ByteBuffer.wrap(wire);
         in.position(4);
         int first=Short.toUnsignedInt(in.getShort());
-        int count=tag==PAIR?1:((first&THIRD)==0?2:3);
+        // PHX3 keeps the base length intact and stores the choice count separately.
+        int count=tag==EXTENDED?Byte.toUnsignedInt(in.get()):tag==PAIR?1:((first&THIRD)==0?2:3);
+        if(tag==EXTENDED && (count<4 || count>MAX_CHOICES || first>PoseProfile.MAX_BYTES))
+            throw new IOException("Invalid extended bundle header");
         int size=tag==PAIR?Short.toUnsignedInt(in.getShort()):first&~THIRD;
         int[] selectors=new int[count],lengths=new int[count];
         long[] keys=new long[count];
@@ -140,7 +146,7 @@ public record PoseBundle(PoseProfile base,List<Choice> choices) {
         int count=alternatives.size();
         profile(base,count!=0);
         if(count==0)return base;
-        int size=base.length+(count==1?8:4+4*count);
+        int size=base.length+4+4*count+(count>=4?1:0);
         int[] selectors=new int[count];
         long[] keys=new long[count];
         for(int i=0;i<count;i++){
@@ -155,6 +161,7 @@ public record PoseBundle(PoseProfile base,List<Choice> choices) {
         if(size>MAX_BYTES)throw new IOException("Pose bundle exceeds budget");
         ByteBuffer out=ByteBuffer.allocate(size);
         if(count==1)out.putInt(PAIR).putShort((short)selectors[0]).putShort((short)base.length);
+        else if(count>=4)out.putInt(EXTENDED).putShort((short)base.length).put((byte)count);
         else out.putInt(MULTI).putShort((short)(base.length|(count==3?THIRD:0)));
         for(int i=0;i<count;i++){
             if(count>1)out.putShort((short)selectors[i]);

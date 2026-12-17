@@ -62,6 +62,10 @@ public final class FrameSync {
         var sync=SESSIONS.get(player);
         return sync==null?estimated:sync.window.observedPhase(since,estimated);
     }
+    static int[] walkFrames(ServerPlayer player,int since,int elapsed){
+        var sync=SESSIONS.get(player);
+        return sync==null?null:sync.window.walkFrames(since,elapsed);
+    }
     // Queue the marker with the level's updates, before Connection.tick flushes them.
     @SubscribeEvent public static void tick(LevelTickEvent.Post event){
         if(!(event.getLevel() instanceof ServerLevel level))return;

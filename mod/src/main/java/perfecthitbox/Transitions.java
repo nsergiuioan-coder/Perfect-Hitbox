@@ -26,20 +26,23 @@ public final class Transitions {
     private Transitions(){}
     private static final org.slf4j.Logger LOG=LogUtils.getLogger();
     private static final int LIMIT=256;
-    private static final Map<UUID,PoseProfile> cache=new HashMap<>();
+    private static final Map<UUID,WalkTransition> cache=new HashMap<>();
+    private static final Set<UUID> legacy=new HashSet<>();
+    private static final Map<PoseProfile,WalkTransition> walks=new IdentityHashMap<>();
     private static final Map<ServerPlayer,Pending> pending=new WeakHashMap<>();
-    private static final Set<String> files=new HashSet<>();
+    private static final Set<String> files=new HashSet<>(),oldFiles=new HashSet<>();
+    private static final String PREFIX="v2-";
     private static final Map<Mob,Observation> tracked=new WeakHashMap<>();
     private static int faces,units;
     private static Path directory;
     private record Observation(UUID key,int state,String variant){}
     private record Pending(UUID key,int entity,UUID uuid,int tick,PoseProfile base){}
     public record Request(int entity,UUID uuid,int state) implements CustomPacketPayload {
-        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","observe1"));
+        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","observe2"));
         public Type<Request> type(){return TYPE;}
     }
     public record Reply(int entity,UUID uuid,byte[] data) implements CustomPacketPayload {
-        public static final Type<Reply> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","observed1"));
+        public static final Type<Reply> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","observed2"));
         public Type<Reply> type(){return TYPE;}
     }
     static void register(PayloadRegistrar reg){
@@ -63,11 +66,15 @@ public final class Transitions {
         directory=path;
         if(!Files.isDirectory(path,LinkOption.NOFOLLOW_LINKS))return;
         try(var list=Files.list(path)){
-            list.map(p->p.getFileName().toString()).filter(n->n.endsWith(".ph")).limit(LIMIT).forEach(files::add);
+            list.map(p->p.getFileName().toString()).filter(n->n.endsWith(".ph")).limit(2L*LIMIT).forEach(name->{
+                var target=name.startsWith(PREFIX)?files:oldFiles;
+                if(target.size()<LIMIT)target.add(name);
+            });
         }catch(IOException ex){LOG.warn("Cannot scan transition profiles",ex);}
     }
     static void clear(){
-        cache.clear();pending.clear();tracked.clear();files.clear();directory=null;faces=units=0;
+        cache.clear();walks.clear();pending.clear();tracked.clear();files.clear();directory=null;faces=units=0;
+        legacy.clear();oldFiles.clear();
     }
 
     private static Observation identify(Mob m,int state){
@@ -76,16 +83,44 @@ public final class Transitions {
         String key=PoseSync.file(id).getFileName()+"|"+state+"|"+variant;
         return new Observation(UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)),state,variant);
     }
-    private static PoseProfile decode(byte[] data)throws IOException{
-        var profile=PoseProfile.read(data);
-        if(profile.scaleField()>=0 || profile.idMotion()!=null || !profile.followsAge() || cache.size()>=LIMIT ||
-           faces+profile.faces()>64000 || units+profile.cost()>4000000)
+    private static WalkTransition decode(UUID key,byte[] data)throws IOException{
+        var transition=WalkTransition.read(data);
+        var profile=transition.rest();
+        var old=cache.get(key);
+        int oldFaces=old==null?0:old.rest().faces(),oldUnits=old==null?0:old.cost();
+        if(profile.scaleField()>=0 || profile.idMotion()!=null || !profile.followsAge() ||
+           (old==null && cache.size()>=LIMIT) ||
+           faces-oldFaces+profile.faces()>64000 || units-oldUnits+transition.cost()>4000000)
             throw new IOException("Invalid or over-budget transition profile");
-        return profile;
+        return transition;
     }
-    private static void install(UUID key,PoseProfile pose){
-        if(cache.putIfAbsent(key,pose)!=null)return;
-        faces+=pose.faces();units+=pose.cost();
+    private static void install(UUID key,WalkTransition transition){
+        var pose=transition.rest();
+        var old=cache.put(key,transition);
+        if(old!=null){
+            walks.remove(old.rest());
+            faces-=old.rest().faces();
+            units-=old.cost();
+        }
+        legacy.remove(key);
+        if(transition.walking())walks.put(pose,transition);
+        faces+=pose.faces();units+=transition.cost();
+    }
+    static WalkTransition walk(PoseProfile pose){return walks.get(pose);}
+
+    private static boolean current(UUID key){
+        return cache.containsKey(key) && !legacy.contains(key);
+    }
+
+    private static boolean restore(UUID key,String name,Set<String> source){
+        if(!source.contains(name))return false;
+        Path path=directory.resolve(name);
+        if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))try(var in=Files.newInputStream(path)){
+            install(key,decode(key,in.readNBytes(PoseProfile.MAX_BYTES+1)));
+            return true;
+        }catch(IOException ex){LOG.warn("Invalid transition profile {}",name,ex);}
+        source.remove(name);
+        return false;
     }
 
     // The transition cache key does not encode arbitrary synchronized flags.
@@ -105,14 +140,12 @@ public final class Transitions {
         var obs=identify(mob,state(mob));
         tracked.put(mob,obs);
         String file=obs.key()+".ph";
-        if(cache.containsKey(obs.key()))return;
-        if(files.contains(file)){
-            Path path=directory.resolve(file);
-            if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))try(var in=Files.newInputStream(path)){
-                install(obs.key(),decode(in.readNBytes(PoseProfile.MAX_BYTES+1)));
-                return;
-            }catch(IOException ex){LOG.warn("Invalid transition profile {}",file,ex);}
-            files.remove(file);
+        if(current(obs.key()))return;
+        if(!cache.containsKey(obs.key())){
+            if(restore(obs.key(),PREFIX+file,files))return;
+            // Older caches remain usable while awaiting an observation from
+            // a compatible operator. Their files are never overwritten.
+            if(restore(obs.key(),file,oldFiles))legacy.add(obs.key());
         }
         if(!PoseSync.authorized(p) || files.size()>=LIMIT || !p.connection.hasChannel(Request.TYPE)
                 || !p.connection.hasChannel(Reply.TYPE))return;
@@ -146,13 +179,13 @@ public final class Transitions {
         pending.remove(p);
         int age=p.getServer().getTickCount()-job.tick();
         if(age<MotionCurves.TICKS-3 || age>100 || msg.data().length==0 || files.size()>=LIMIT ||
-           cache.containsKey(job.key()) || !(p.serverLevel().getEntity(job.entity()) instanceof Mob mob) ||
+           current(job.key()) || !(p.serverLevel().getEntity(job.entity()) instanceof Mob mob) ||
            !mob.getUUID().equals(job.uuid()) || !mob.isAlive() || transitionBase(mob)!=job.base() ||
            !identify(mob,state(mob)).key().equals(job.key()))return;
         try{
-            var pose=decode(msg.data());
+            var pose=decode(job.key(),msg.data());
             Files.createDirectories(directory);
-            String file=job.key()+".ph";
+            String file=PREFIX+job.key()+".ph";
             var tmp=Files.createTempFile(directory,"capture-",".tmp");
             try{
                 Files.write(tmp,msg.data());
@@ -169,6 +202,6 @@ public final class Transitions {
         var obs=tracked.get(mob);
         if(obs==null || state(mob)!=obs.state() || !cache.containsKey(obs.key()) ||
             base!=transitionBase(mob) || !Objects.equals(Variants.identity(mob),obs.variant()))return base;
-        return cache.get(obs.key());
+        return cache.get(obs.key()).rest();
     }
 }

@@ -47,15 +47,15 @@ public final class PoseSync {
         int next;
     }
     public record Request(ResourceLocation id,int ticket) implements CustomPacketPayload {
-        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v6"));
+        public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_request_v7"));
         public Type<Request> type(){return TYPE;}
     }
     public record Response(int header,byte[] data) implements CustomPacketPayload {
-        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v6"));
+        public static final Type<Response> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("perfecthitbox","pose_reply_v7"));
         public Type<Response> type(){return TYPE;}
         public static List<Response> parts(Request request,byte[] bytes){
             if(bytes.length==0 || bytes.length>PoseBundle.MAX_BYTES)throw new IllegalArgumentException("Invalid pose size");
-            var parts=new ArrayList<Response>(4);
+            var parts=new ArrayList<Response>(PoseSegments.PARTS);
             for(int offset=0;offset<bytes.length;offset+=CHUNK){
                 int end=Math.min(offset+CHUNK,bytes.length);
                 int header=PoseSegments.header(request.ticket(),offset/CHUNK,end<bytes.length);
@@ -98,7 +98,8 @@ public final class PoseSync {
     @SubscribeEvent public static void stop(ServerStoppedEvent event){clear();}
     @SubscribeEvent public static void start(ServerStartedEvent event){
         clear();
-        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v11");
+        directory=FMLPaths.CONFIGDIR.get().resolve("perfecthitbox/poses-v12");
+        Path priorBundle=directory.resolveSibling("poses-v11");
         Path previousGeneration=directory.resolveSibling("poses-v10");
         Path last=directory.resolveSibling("poses-v9");
         Path recent=directory.resolveSibling("poses-v8");
@@ -116,7 +117,8 @@ public final class PoseSync {
         // Keep a valid older pose available until the first authorized
         // refresh. Give the current generation priority in the memory budget.
         for(var id:types){
-            if(!poses.containsKey(id) && (restore(id,previousGeneration.resolve(file(id).getFileName())) ||
+            if(!poses.containsKey(id) && (restore(id,priorBundle.resolve(file(id).getFileName())) ||
+                    restore(id,previousGeneration.resolve(file(id).getFileName())) ||
                     restore(id,last.resolve(file(id).getFileName())) ||
                     restore(id,recent.resolve(file(id).getFileName())) ||
                     restore(id,prior.resolve(file(id).getFileName())) ||
@@ -144,17 +146,31 @@ public final class PoseSync {
     static PoseProfile get(ResourceLocation id,Mob mob){
         var bundle=poses.get(id);
         if(bundle==null)return null;
+        // Combined state wins over either single state, regardless of recording order.
+        PoseProfile fallback=bundle.base();
+        boolean matched=false,shifted=false;
         for(int i=0;i<bundle.choices().size();i++){
             var choice=bundle.choices().get(i);
             int selector=choice.selector();
             try{
+                if(selector==PoseBundle.SHIFT || selector>=PoseBundle.SHIFT_TEXT){
+                    if(ModelScale.matchShift(mob,selector,choice.key())){
+                        if(selector>=PoseBundle.SHIFT_TEXT)return choice.profile();
+                        fallback=choice.profile();
+                        shifted=true;
+                    }
+                    continue;
+                }
+                if(matched || shifted)continue;
                 boolean matches=selector==PoseBundle.EQUIPMENT?EquipmentKey.of(mob)==choice.key():
+                    selector==PoseBundle.BABY_NO_AI || selector==PoseBundle.NO_AI?ModelScale.flag(mob,selector):
+                    selector==PoseBundle.DIMENSIONS?VariantSize.key(mob)==choice.key():
                     selector>=PoseBundle.TEXT?ModelScale.nameKey(mob,selector-PoseBundle.TEXT)==choice.key():
                     ModelScale.flag(mob,selector);
-                if(matches)return choice.profile();
+                if(matches){fallback=choice.profile();matched=true;}
             }catch(RuntimeException | LinkageError unavailable){return bundle.base();}
         }
-        return bundle.base();
+        return fallback;
     }
     static double scale(Mob mob){
         if(scaled.isEmpty())return 1;

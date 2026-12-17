@@ -1,6 +1,7 @@
-"""Audit an extracted alpha.19 verification pack using only Python 3.10+."""
+"""Audit an extracted alpha.20 verification pack using only Python 3.10+."""
 import csv
 import hashlib
+from itertools import combinations
 import json
 import sys
 from pathlib import Path
@@ -48,7 +49,7 @@ def combat(folder):
 
 def performance(folder):
     arms=[]
-    for label in ("ab19","ba19"):
+    for label in ("ab20","ba20"):
         folder_arm=folder/label
         trials={}
         for arm in ("off","on"):
@@ -71,22 +72,68 @@ def performance(folder):
             msptOff=avg("mspt","off"),msptOn=avg("mspt","on"),tps=avg("tps","on"))
     return result
 
+def position_checks(root):
+    # Compare complete 726-bit masks on matching prescribed poses.
+    # This is a lower bound for one common prediction, not a threshold test.
+    far=root/"continuous320"
+    near=root/"near20"
+    ref=read(far/"evaluated.json")["samples"]
+    observed=read(near/"evaluated.json")["samples"]
+    def masks(folder,index):
+        def mask(side):
+            frames=read(folder/"samples"/f"{side}{index}.json")["poses"]
+            return "".join(frame["mask"] for frame in frames)
+        return mask("server"),mask("client")
+    diff=lambda a,b:sum(x!=y for x,y in zip(a,b,strict=True))
+    results={}
+    for name in sorted(set(ref)&set(observed)):
+        if len(ref[name])!=1 or not observed[name]:continue
+        views=[masks(far,ref[name][0]["index"])]
+        views += [masks(near,x["index"]) for x in observed[name]]
+        pairs=[diff(c,d) for (a,c),(b,d) in combinations(views,2) if a==b]
+        if pairs:
+            results[name]=dict(equalPredictionPairs=len(pairs),maxClientDifference=max(pairs),
+                minimumWorstErrorsWithSameMask=(max(pairs)+1)//2)
+    return results
+
 def audit(root):
     from evaluate import audit as evaluate
     from controls import evaluate as control
-    for group in ("continuous320","import4","repeat"):
+    digest=(root/"SHA256.txt").read_text().split()[0]
+    groups=("continuous320","import5","repeat","near20")
+    grids={}
+    for group in groups:
+        setup=read(root/group/"setup.json")
+        verify(setup["sha"]==digest,"Wrong build for "+group)
         for subset in (None,True,False):evaluate(root/group,subset)
         control(root/group)
+        data=read(root/group/"evaluated.json")
+        grids[group]={k:v for k,v in data.items() if k!="samples"}
+        grids[group]["under99"]={name:[x["errors"] for x in trials] for name,trials in data["samples"].items()
+            if any(x["errors"]*100>726 for x in trials)}
+    comparable=read(root/"repeat/evaluated.json")["samples"]
+    first=[x["errors"] for group in comparable.values() for x in group if x["index"]<63]
+    verify(len(first)==63 and len({n for n,ss in comparable.items() if any(x["index"]<63 for x in ss)})==7,
+           "Missing repeat reference cases")
     checks=read(root/"continuous320/setup.json")
     verify(checks["sha"]==(root/"SHA256.txt").read_text().split()[0],"JAR digest mismatch")
-    cache=root/"poses-v11"
+    cache=root/"poses-v12"
     hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in cache.glob("*.ph")}
-    verify(len(hashes)==320 and hashes==checks["profiles"]["poses-v11"],"Cache hash mismatch")
-    imports={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/"import4/imported").glob("*.ph")}
-    verify(len(imports)==4 and set(imports)==set(read(root/"import4/omitted.json")),"Incomplete imports")
+    verify(len(hashes)==320 and hashes==checks["profiles"]["poses-v12"],"Cache hash mismatch")
+    imports={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/"import5/imported").glob("*.ph")}
+    verify(len(imports)==5 and set(imports)==set(read(root/"import5/omitted.json")),"Incomplete imports")
     verify(all(hashes[name]==digest for name,digest in imports.items()),"Import differs from initial profile")
+    for group in groups:
+        verify(read(root/group/"setup.json")["profiles"]["poses-v12"]==hashes,"Wrong grid cache")
+    for group in ("cow","learned"):
+        verify(read(root/group/"profiles.json")==hashes,"Wrong combat cache")
+    transitions={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/"transitions-v1").glob("*.ph")}
+    verify(transitions==read(root/"learned/transitions.json"),"Wrong transition cache")
+    for group in ("vanilla","pack"):
+        verify(read(root/"integrated"/group/"mods.json")["perfecthitbox.jar"]==digest,"Wrong integrated build")
     tests=read(root/"tests.json")
-    result=dict(profiles=len(hashes),imports=len(imports),tests={k:sum(int(r[k]) for r in tests)
+    result=dict(grids=grids,positionChecks=position_checks(root),repeat63=dict(trials=len(first),pass99=sum(x<=7 for x in first),errors=sum(first)),
+        profiles=len(hashes),transitions=len(transitions),imports=len(imports),tests={k:sum(int(r[k]) for r in tests)
         for k in ("tests","errors","failures","skipped")},legacy=compare_previous(root),
         integrated={g:integrated(root/"integrated"/g) for g in ("vanilla","pack")},
         combat={g:combat(root/g) for g in ("cow","learned")},guard=read(root/"live/summary.json"),

@@ -79,4 +79,16 @@ public final class FrameWindow {
         if(n==0 || sequence[(cursor-n)&63]!=since)return estimated;
         return Math.abs(n-1-estimated)<=1?n-1:estimated;
     }
+
+    /** Same ordered receipts as the short movement history, back to spawn.
+     * Never guess the accumulated limb phase after a history discontinuity. */
+    public int[] walkFrames(int since,int elapsed){
+        if(elapsed<0 || elapsed>=MotionCurves.TICKS)return null;
+        int n=0;
+        while(n<sequenceSize && sequence[(cursor-1-n)&63]-since>=0)n++;
+        if(n<3 || Math.abs(n-1-elapsed)>1 || sequence[(cursor-n)&63]-since>1)return null;
+        int[] result=new int[n];
+        for(int i=0;i<n;i++)result[i]=sequence[(cursor-n+i)&63];
+        return result;
+    }
 }
