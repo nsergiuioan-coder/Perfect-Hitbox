@@ -171,6 +171,42 @@ class FrameWindowTest {
         assertNull(window.history(3,1.26,32_000_000L));
     }
 
+    @Test void measuredFirstEchoCanLandOneTickBeforeTheSmoothedEstimate(){
+        long ms=1_000_000L;
+        for(int tick=1;tick<=4;tick++)window.issue(tick,2L*tick,2L*tick+1,tick*50*ms);
+        assertTrue(window.acknowledge(3,2,155*ms));
+        assertTrue(window.acknowledge(4,4,201*ms));
+        assertTrue(window.acknowledge(4,6,249*ms));
+        assertArrayEquals(new int[]{1,2,3},window.history(4,2.48));
+        assertNull(window.history(4,2.8)); // over 40 ms away
+        assertNull(window.history(6,2.48)); // stale
+        assertFalse(window.acknowledge(4,8,249*ms)); // quota
+        assertNull(window.history(4,2.48));
+    }
+
+    @Test void oneTickReceiptStillUsesMonotonicTimeWhenServerTickRunsLong(){
+        for(int tick=1;tick<=3;tick++){
+            long start=tick*60_000_000L;
+            window.issue(tick,2L*tick,2L*tick+1,start);
+            assertTrue(window.acknowledge(tick+1,2L*tick,start+119_000_000L));
+        }
+        assertArrayEquals(new int[]{1,2,3},window.history(4,2.48));
+        assertNull(window.history(4,2.30)); // 119 ms was later than the 115 ms estimate
+    }
+
+    @Test void freshEchoExceptionDoesNotAcceptRepeatsOrAnOlderThanEstimatedMarker(){
+        for(int tick=1;tick<=5;tick++){
+            long start=tick*50_000_000L;
+            window.issue(tick,2L*tick,2L*tick+1,start);
+            assertTrue(window.acknowledge(tick+1,2L*tick,start+98_000_000L));
+        }
+        assertTrue(window.acknowledge(6,11,349_000_000L));
+        assertNull(window.history(6,2.4));
+        window.issue(7,14,15,350_000_000L);
+        assertTrue(window.acknowledge(10,14,445_000_000L));
+        assertNull(window.history(10,1.7));
+    }
+
     @Test void measuredDurationCannotReviveRepeatQuotaOrStaleHistory(){
         for(int tick=1;tick<=3;tick++){
             issue(tick);

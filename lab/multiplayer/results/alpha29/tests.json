@@ -1,0 +1,289 @@
+[
+  {
+    "name": "perfecthitbox.AngularStorageTest",
+    "tests": "1",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.AssemblerTest",
+    "tests": "9",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.BodyRotationTest",
+    "tests": "5",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.BoundedSurfaceTest",
+    "tests": "2",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.BvhTest",
+    "tests": "6",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.ClickStreamTest",
+    "tests": "5",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.CompactProfileTest",
+    "tests": "3",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.DirectTest",
+    "tests": "9",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.FaceBudgetDuplicateTest",
+    "tests": "4",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.FaceBudgetTest",
+    "tests": "4",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.FrameWindowTest",
+    "tests": "19",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.IdMotionTest",
+    "tests": "5",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.LocalYawTest",
+    "tests": "4",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.LoopPhaseTest",
+    "tests": "2",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.NativeGeometryTest",
+    "tests": "1",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.PlanarMotionTest",
+    "tests": "3",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.PoseBundleTest",
+    "tests": "9",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.PoseProfileTest",
+    "tests": "11",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.PoseSegmentsTest",
+    "tests": "3",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.PoseStoreTest",
+    "tests": "6",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.PreparedPoseTest",
+    "tests": "3",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.RecordingBudgetTest",
+    "tests": "3",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.RemoteAnimationTest",
+    "tests": "5",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.RemoteMotionTest",
+    "tests": "12",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.RemoteTimingTest",
+    "tests": "7",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.RetainedAnglesTest",
+    "tests": "3",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.RiderPoseTest",
+    "tests": "2",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.SharedMotionTest",
+    "tests": "2",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.StateGeometryTest",
+    "tests": "5",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.StaticPrecisionTest",
+    "tests": "2",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.StaticVisualTest",
+    "tests": "3",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.SurfaceSectionsTest",
+    "tests": "3",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.TrackedMotionTest",
+    "tests": "6",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.TransitionGeometryTest",
+    "tests": "4",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.UniformScaleTest",
+    "tests": "7",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.VariantGeometryTest",
+    "tests": "2",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.VisualAlignmentTest",
+    "tests": "6",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.VisualDynamicsTest",
+    "tests": "3",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.VisualPulseTest",
+    "tests": "3",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.VolumesTest",
+    "tests": "4",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  },
+  {
+    "name": "perfecthitbox.WalkTransitionTest",
+    "tests": "6",
+    "failures": "0",
+    "skipped": "0",
+    "errors": "0"
+  }
+]

@@ -1,0 +1,110 @@
+{
+  "0ms/moving": {
+    "sent": 37,
+    "accepted": 37,
+    "probes": 64,
+    "accepted_fraction": 1.0
+  },
+  "0ms/gap": {
+    "sent": 26,
+    "accepted": 0,
+    "probes": 64,
+    "accepted_fraction": 0.0
+  },
+  "0ms/static": {
+    "sent": 16,
+    "accepted": 16,
+    "probes": 16,
+    "accepted_fraction": 1.0
+  },
+  "30ms/moving": {
+    "sent": 37,
+    "accepted": 37,
+    "probes": 64,
+    "accepted_fraction": 1.0
+  },
+  "30ms/gap": {
+    "sent": 27,
+    "accepted": 0,
+    "probes": 64,
+    "accepted_fraction": 0.0
+  },
+  "30ms/static": {
+    "sent": 16,
+    "accepted": 16,
+    "probes": 16,
+    "accepted_fraction": 1.0
+  },
+  "60ms/moving": {
+    "sent": 36,
+    "accepted": 33,
+    "probes": 64,
+    "accepted_fraction": 0.9166666666666666
+  },
+  "60ms/gap": {
+    "sent": 29,
+    "accepted": 0,
+    "probes": 64,
+    "accepted_fraction": 0.0
+  },
+  "60ms/static": {
+    "sent": 16,
+    "accepted": 16,
+    "probes": 16,
+    "accepted_fraction": 1.0
+  },
+  "100ms/moving": {
+    "sent": 36,
+    "accepted": 36,
+    "probes": 64,
+    "accepted_fraction": 1.0
+  },
+  "100ms/gap": {
+    "sent": 28,
+    "accepted": 0,
+    "probes": 64,
+    "accepted_fraction": 0.0
+  },
+  "100ms/static": {
+    "sent": 16,
+    "accepted": 16,
+    "probes": 16,
+    "accepted_fraction": 1.0
+  },
+  "150ms/moving": {
+    "sent": 36,
+    "accepted": 36,
+    "probes": 64,
+    "accepted_fraction": 1.0
+  },
+  "150ms/gap": {
+    "sent": 29,
+    "accepted": 0,
+    "probes": 64,
+    "accepted_fraction": 0.0
+  },
+  "150ms/static": {
+    "sent": 16,
+    "accepted": 16,
+    "probes": 16,
+    "accepted_fraction": 1.0
+  },
+  "250ms/moving": {
+    "sent": 36,
+    "accepted": 6,
+    "probes": 64,
+    "accepted_fraction": 0.16666666666666666
+  },
+  "250ms/gap": {
+    "sent": 28,
+    "accepted": 20,
+    "probes": 64,
+    "accepted_fraction": 0.7142857142857143
+  },
+  "250ms/static": {
+    "sent": 16,
+    "accepted": 16,
+    "probes": 16,
+    "accepted_fraction": 1.0
+  }
+}

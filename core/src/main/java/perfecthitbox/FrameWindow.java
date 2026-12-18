@@ -115,19 +115,26 @@ public final class FrameWindow {
         return 0;
     }
 
-    /** A zero tick difference can hide nearly a full round trip. Only for
-     * the first receipt of the newest marker can the server's own monotonic
-     * measurement corroborate a fresher-than-estimated arrival. Never rescue
-     * an older marker or an unmeasured, repeated or excess reply. */
+    /** Tick ages round down near a boundary. Only the server's own timed
+     * first receipt of a marker can corroborate an early arrival. Never
+     * rescue an older-than-estimated, repeated or excess reply. */
     public int[] history(int now,double rttTicks,long sameTickNanos){
         if(count<3 || !Double.isFinite(rttTicks) || rttTicks<0 || rttTicks>3)return null;
         int age=now-ticks[count-1], since=now-lastReceipt;
         if(since<0 || since>1 || age<0 || age>MAX_AGE)return null;
         if(Math.abs(age-rttTicks)>1.25){
-            // Same 40 ms spread as RemoteTiming, within one 50 ms tick.
-            if(age!=0 || since!=0 || latest-now<0 || latest-now>1 || repeated || atReceipt!=1 ||
-                    (quota && quotaTick==now) || sameTickNanos<0 || sameTickNanos>=50_000_000L ||
-                    Math.abs(sameTickNanos-rttTicks*50_000_000L)>40_000_000L)return null;
+            if(since!=0 || repeated || (quota && quotaTick==now))return null;
+            long actual;
+            if(age==0 && latest-now>=0 && latest-now<=1 && atReceipt==1 &&
+                    sameTickNanos>=0 && sameTickNanos<50_000_000L){
+                actual=sameTickNanos;
+            }else if(age==1 && timed && roundTrips[2]>=50_000_000L && roundTrips[2]<=rttTicks*50_000_000L){
+                // Two distinct challenges may return in one tick. Only the
+                // most recent valid one is armed. Its original issue time
+                // remains in the per-token ring across intervening sends.
+                actual=roundTrips[2];
+            }else return null;
+            if(Math.abs(actual-rttTicks*50_000_000L)>40_000_000L)return null;
         }
         return java.util.Arrays.copyOf(ticks,count);
     }

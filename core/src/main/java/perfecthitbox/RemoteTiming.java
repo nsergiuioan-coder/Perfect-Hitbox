@@ -13,13 +13,13 @@ public final class RemoteTiming {
     private static final long TIMEOUT=200*MS, MAX_SPREAD=40*MS, STALE=2_500*MS;
     private static final int REQUIRED=3, WINDOW=5;
     private final long[] recent=new long[WINDOW], sorted=new long[WINDOW];
-    private int size,index,nonce;
+    private int size,nonce;
     private long sent,lastReply;
     private boolean started,pending;
     private double rtt=-1;
 
     private void clear(){
-        size=index=0;
+        size=0;
         rtt=-1;
     }
 
@@ -50,19 +50,23 @@ public final class RemoteTiming {
             clear();
             return;
         }
-        // A step change starts a new window. Never increase compensation
-        // from one spike, or keep granting an old delay after a downward step.
-        for(int i=0;i<size;i++){
+        // Preserve only the contiguous tail that agrees with this pong.
+        // Old samples were already mutually consistent. An isolated spike
+        // still invalidates the estimate and cannot grant extra rewind.
+        int drop=Math.max(0,size+1-WINDOW);
+        for(int i=size-1;i>=drop;i--){
             if(Math.abs(recent[i]-elapsed)>MAX_SPREAD){
-                clear();
+                drop=i+1;
                 break;
             }
         }
-        recent[index]=elapsed;
-        index=(index+1)%WINDOW;
-        size=Math.min(WINDOW,size+1);
+        if(drop>0){
+            size-=drop;
+            System.arraycopy(recent,drop,recent,0,size);
+        }
+        recent[size++]=elapsed;
         lastReply=now;
-        if(size<REQUIRED)return;
+        if(size<REQUIRED){rtt=-1;return;}
         System.arraycopy(recent,0,sorted,0,size);
         Arrays.sort(sorted,0,size);
         // Prefer the lower middle sample for an even population.

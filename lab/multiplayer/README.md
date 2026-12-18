@@ -1,5 +1,28 @@
 # Benchmark multiplayer di Perfect Hitbox
 
+## Ripetere le prove della alpha.29
+
+Servono Java 21, NeoForge 21.1.268 e gli input indicati sotto. I percorsi sono relativi a questa directory. Per verificare direttamente il pacchetto di risultati della build usare `python -B audit_candidate.py ../../artifacts/0.6.0-alpha.29/perfecthitbox-0.6.0-alpha.29.jar results/alpha29`.
+
+Per nuove misure usare directory di destinazione libere. Chiudere le altre sessioni di gioco prima delle prove prestazionali.
+
+```powershell
+$jar = '../../artifacts/0.6.0-alpha.29/perfecthitbox-0.6.0-alpha.29.jar'
+$common = @('--hidden','--jar',$jar,'--launch','../inputs/runtime/launch.json','--cache','../inputs/poses-v15','--generation','15')
+$perf = @('--visual-sync','--guardians','--scenes','32,100','--warm','14','--seconds','14','--reach','16')
+python -B run.py perf @common @perf --order off,on --out out29/perf/fps29
+python -B run.py perf @common @perf --order on,off --out out29/perf/reverse29
+python -B run.py accuracy @common --visual-sync --transitions ../inputs/transitions-v1 --type minecraft:guardian --travel 1.65 --audit-visual --gap --static --out out29/combat29
+python -B guard.py @common --live --visual-sync --out out29/guard29
+python -B legacy/legacy.py --hidden --jar $jar --launch ../inputs/runtime/launch.json --cache ../inputs/legacy/cache --mods ../inputs/legacy-mods --rays legacy/rays.txt --reference results/alpha29/legacy/alpha7.csv --out out29/legacy
+python -B integrated.py probes vanilla pack @common --mods ../inputs/mods --out out29/integrated29
+python -B synced.py @common --mods ../inputs/mods --manifest results/alpha28/continuous32020.txt --continuous --control --visual-sync --visual-noise --out out29/all29
+python -B synced.py @common --mods ../inputs/mods --manifest results/alpha29/obstructed29.txt --continuous --control --visual-sync --visual-noise --solo --near-origin --dispatcher --out out29/isolated29
+python -B evaluate.py out29/all29 out29/isolated29
+```
+
+Per l'analisi dei dati salvati, `audit_candidate.py` verifica il JAR delle prove, confronta le 637 righe con `legacy/alpha7.csv`, usa i conteggi Gradle esportati in `tests.json` e separa i tick con attacchi confermati mediante gli incrementi del contatore cumulativo. Le misure di tempo di ciascun gruppo includono tutto il lavoro del tick. Per il dettaglio degli input esterni consultare [griglia storica](legacy/README.md) e [server integrato](INTEGRATED.md).
+
 ## Controlli della alpha.28
 
 Usare il JAR della build, i 320 profili v15, i due profili di transizione e le stesse dipendenze del laboratorio. I percorsi sotto sono relativi a questa directory. Tutti gli avvii usano desktop privati. Il test di riavvio controlla che il primo server abbia concluso l'importazione e revocato i permessi, ricostruisce la cache su disco dai file già presenti e da quelli generati, poi avvia un nuovo server senza operatore. Il secondo avvio riproduce equipaggiamento, mano dominante e stato adulto o cucciolo. La cavalcatura viene confrontata separatamente. I nomi delle directory di destinazione devono essere liberi.

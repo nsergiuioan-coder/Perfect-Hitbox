@@ -279,23 +279,23 @@ public final class Melee {
             }
         }
     }
-    private static Selection candidate(ServerPlayer player,Entity entity,Vec3 eye,Vec3 direction,Vec3 end,double reach,Vec position,Phase stamp,double remoteDelay) {
+    private static Selection candidate(ServerPlayer player,Entity entity,Vec3 eye,Vec3 direction,Vec3 end,double reach,Vec position,Phase stamp,double remoteDelay,PoseProfile resolved) {
         if(entity instanceof Mob mob) {
             boolean multipart=mob.isMultipartEntity();
             if(multipart && !canTargetBody(mob))return parts(mob,eye,direction,reach);
             if(!mob.isPickable())return null;
             double width=mob.getBbWidth(),height=mob.getBbHeight();
             var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
-            String name=id.toString();
             // Named variants retain their own geometry. Only the fallback
             // for a mob without such a variant uses the current bundle flag.
-            var profile=Variants.lookup(mob,PoseSync.get(id,mob));
+            var profile=resolved!=null?resolved:Variants.lookup(mob,PoseSync.get(id,mob));
             if(profile!=null && profile.scaleField()>=0){
                 double scale=PoseSync.scale(mob);
                 if(!Double.isFinite(scale))profile=null;
                 else {width*=scale;height*=scale;}
             }
             if(multipart && profile==null)return parts(mob,eye,direction,reach);
+            String name=profile==null?id.toString():null;
             if(profile!=null || PROFILES.contains(name)) {
                 Vec3 local=position==null?eye.subtract(mob.position()):eye.subtract(position.x(),position.y(),position.z());
                 var ray=new Ray(new Vec(local.x,local.y,local.z),
@@ -396,6 +396,9 @@ public final class Melee {
         double wall=terrain.getType()==HitResult.Type.MISS?Double.POSITIVE_INFINITY:
             Direct.exclusiveWallLimit(eye.distanceTo(terrain.getLocation()));
         Selection best=null;
+        var observers=frames==null?null:clocks.get(player);
+        Ray sweep=observers==null?null:new Ray(new Vec(eye.x,eye.y,eye.z),
+            new Vec(direction.x,direction.y,direction.z),reach);
         for(Entity e:player.serverLevel().getAllEntities()) {
             if(e==player || e instanceof PartEntity<?> || e.isRemoved() || !e.isAlive() || e.isSpectator())continue;
             if(e instanceof Mob m && !m.isMultipartEntity()){
@@ -403,14 +406,29 @@ public final class Melee {
                 double scale=PoseSync.scale(m);
                 double factor=scale==1 || !Double.isFinite(scale)?(best==null?12:14):Math.max(14,23*scale);
                 double extent=factor*Math.max(m.getBbWidth(),m.getBbHeight())+
-                        (best==null?reach:best.distance())+(delay==NO_MATCH?0:1.25);
+                        (best==null?reach:best.distance())+(delay==NO_MATCH?0:RemoteMotion.MAX_REPLAY_SHIFT);
                 if(eye.distanceToSqr(e.position())>extent*extent)continue;
             }
             if(e.isPassengerOfSameVehicle(player) || e.isInvisibleTo(player))continue;
+            // Only remote, already observed blockers. Unobserved animation
+            // clocks need their first query, and integrated clicks may use a
+            // recorded primitive. Never cull the proposed target here.
+            PoseProfile resolved=null;
+            if(observers!=null && e!=requested && e instanceof Mob blocker && !blocker.isMultipartEntity()
+                    && blocker.isPickable()){
+                Clock observed=observers.get(blocker);
+                if(observed!=null && observed.observing){
+                    var id=BuiltInRegistries.ENTITY_TYPE.getKey(blocker.getType());
+                    resolved=Variants.lookup(blocker,PoseSync.get(id,blocker));
+                    if(resolved!=null && resolved.scaleField()<0 && !Transitions.mayReplace(blocker,resolved) &&
+                            resolved.outsideReplay(sweep,blocker.getX(),blocker.getY(),blocker.getZ(),
+                                blocker.getBbWidth(),blocker.getBbHeight()))continue;
+                }
+            }
             var replay=delay!=NO_MATCH && e instanceof Mob mob ? estimate(player,mob,delay,frames) : null;
             if(e==requested && replay!=null && replay.rejected())return null;
             Vec position=replay==null?null:replay.position();
-            Selection s=candidate(player,e,eye,direction,end,reach,position,e==requested?timing.stamp():null,remoteDelay);
+            Selection s=candidate(player,e,eye,direction,end,reach,position,e==requested?timing.stamp():null,remoteDelay,resolved);
             if(e==requested && s!=null && s.reconstructed() && position!=null && remoteDelay!=NO_MATCH &&
                     e.position().distanceToSqr(position.x(),position.y(),position.z())>0){
                 Vec3 original=eye.add(direction.scale(s.distance()));
@@ -431,7 +449,7 @@ public final class Melee {
             // A present-day blocker must still be respected. The proposed
             // target gets just one position, never a choice between frames.
             if(position!=null && e!=requested){
-                Selection live=candidate(player,e,eye,direction,end,reach,null,null,NO_MATCH);
+                Selection live=candidate(player,e,eye,direction,end,reach,null,null,NO_MATCH,resolved);
                 if(live!=null && (s==null || live.distance()<s.distance()))s=live;
             }
             if(s==null || !(s.distance()<wall))continue;

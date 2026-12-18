@@ -25,11 +25,21 @@ final class DirectPulse {
         final ModelPart part;
         final ModelPart[] children;
         final ModelPart.Cube[] cubes;
+        final java.util.List<ModelPart.Cube> fixedCubes;
+        final java.util.Map<String,ModelPart> fixedChildren;
         Node(ModelPart part){
             this.part=part;
             var a=(PartAccess)(Object)part;
-            cubes=a.perfecthitbox$cubes().toArray(ModelPart.Cube[]::new);
-            children=a.perfecthitbox$children().values().toArray(ModelPart[]::new);
+            var c=a.perfecthitbox$cubes();
+            var kids=a.perfecthitbox$children();
+            cubes=c.toArray(ModelPart.Cube[]::new);
+            children=kids.values().toArray(ModelPart[]::new);
+            // copyOf's result cannot reflect later mutations of its input.
+            // Reuse by identity only when the input itself is that result.
+            fixedCubes=c instanceof com.google.common.collect.ImmutableList<?> ||
+                    java.util.List.copyOf(c)==c?c:null;
+            fixedChildren=kids instanceof com.google.common.collect.ImmutableMap<?,?> ||
+                    java.util.Map.copyOf(kids)==kids?kids:null;
         }
         boolean stable(){
             var p=part;
@@ -39,13 +49,16 @@ final class DirectPulse {
             var a=(PartAccess)(Object)p;
             var c=a.perfecthitbox$cubes();
             var kids=a.perfecthitbox$children();
-            if(c.size()!=cubes.length || kids.size()!=children.length)return false;
-            for(int i=0;i<cubes.length;i++)if(c.get(i)!=cubes[i])return false;
-            if(children.length!=0){
-                int j=0;
-                for(var child:kids.values())if(children[j++]!=child)return false;
+            if(c!=fixedCubes){
+                if(c.size()!=cubes.length)return false;
+                for(int i=0;i<cubes.length;i++)if(c.get(i)!=cubes[i])return false;
             }
-            return true;
+            if(kids==fixedChildren)return true;
+            if(kids.size()!=children.length)return false;
+            if(children.length==0)return true;
+            int j=0;
+            for(var child:kids.values())if(children[j++]!=child)return false;
+            return j==children.length;
         }
     }
 

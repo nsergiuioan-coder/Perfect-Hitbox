@@ -1,0 +1,14 @@
+{
+  "moving": {
+    "total": 100,
+    "sent": 100,
+    "allowed": 100,
+    "damage": 100
+  },
+  "static": {
+    "total": 100,
+    "sent": 70,
+    "allowed": 70,
+    "damage": 70
+  }
+}

@@ -6,6 +6,42 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PoseProfileTest {
+    @Test void broadPhaseKeepsEveryReplayAndLiveBlocker() throws IOException {
+        var p=PoseProfile.read(trajectory(2));
+        int hits=0,skips=0;
+        var random=new java.util.Random(506714);
+        for(int i=0;i<10000;i++){
+            double yaw=random.nextDouble()*360;
+            double width=.1+random.nextDouble()*4, height=.1+random.nextDouble()*6;
+            double x=(random.nextDouble()-.5)*18,y=(random.nextDouble()-.5)*12;
+            double dx=(random.nextDouble()-.5)*1.6,dy=(random.nextDouble()-.5)*1.6;
+            double dz=(random.nextDouble()-.5)*.8;
+            var d=new Vec(0,0,-1);
+            var shot=new Ray(new Vec(x,y,5),d,10);
+            boolean skip=p.outsideReplay(shot,0,0,0,width,height);
+            if(skip)skips++;
+            for(int j=0;j<2;j++){
+                var test=new Ray(new Vec(x-j*dx,y-j*dy,5-j*dz),d,10);
+                if(p.distance(test,width,height,yaw,0,0)<=10){
+                    assertFalse(skip);
+                    hits++;
+                }
+            }
+        }
+        assertTrue(hits>20);
+        assertTrue(skips>1000);
+    }
+    @Test void broadPhaseRetainsEndpointAndRejectsOnlyFiniteSeparation() throws IOException {
+        var p=PoseProfile.read(trajectory(2));
+        var shot=new Ray(new Vec(30000000,0,0),new Vec(-1,0,0),20);
+        assertFalse(p.outsideReplay(shot,29999978.75,0,0,.01,.01));
+        assertFalse(p.outsideReplay(shot,30000001.25,0,0,.01,.01));
+        assertTrue(p.outsideReplay(shot,29999970,0,0,.01,.01));
+        assertFalse(p.outsideReplay(shot,29999970,0,0,Double.NaN,.01));
+        assertFalse(p.outsideReplay(shot,Double.NaN,0,0,1,1));
+        assertFalse(p.outsideReplay(new Ray(shot.origin(),new Vec(0,0,0),20),0,0,0,1,1));
+    }
+
     @Test void idClockWrapsInterpolatesAndKeysTheCache() throws IOException {
         var data=PoseProfile.withIdMotion(trajectory(2),new IdMotion(48.5,2));
         var p=PoseProfile.read(data);

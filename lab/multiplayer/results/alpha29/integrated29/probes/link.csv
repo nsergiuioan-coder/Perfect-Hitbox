@@ -1,0 +1,17 @@
+index,name,mode,client,server,canceled,hpDrop,onRay,withinMargin,reach,clientDistance,serverDistance,age,aim,picked,nativePicked,source
+0,minecraft:cow,static,true,true,false,1.0,true,true,12.0,4.125,4.550000011920929,2,body,true,true,CLICK
+1,minecraft:cow,static,true,false,false,0.0,true,true,12.0,-1.0,4.550000011920929,11,gap,false,true,CLICK
+2,minecraft:skeleton,static,true,true,false,1.0,true,true,12.0,4.875,4.699999988079071,2,body,true,true,CLICK
+3,minecraft:skeleton,static,true,false,false,0.0,true,true,12.0,-1.0,4.699999988079071,11,gap,false,true,CLICK
+4,minecraft:pig,static,true,true,false,1.0,true,true,12.0,4.0625,4.550000011920929,2,body,true,true,CLICK
+5,minecraft:pig,static,true,false,false,0.0,true,true,12.0,-1.0,4.550000011920929,11,gap,false,true,CLICK
+6,minecraft:wolf,static,true,true,false,1.0,true,true,12.0,4.4375,4.699999988079071,2,body,true,true,CLICK
+7,minecraft:wolf,static,true,false,false,0.0,true,true,12.0,-1.0,4.699999988079071,11,gap,false,true,CLICK
+8,enderzoology:dire_wolf,static,true,true,false,1.0,true,true,12.0,4.324999809265137,4.6500000059604645,2,body,true,true,CLICK
+9,enderzoology:dire_wolf,static,true,false,false,0.0,true,true,12.0,-1.0,4.6500000059604645,11,gap,false,true,CLICK
+10,enderzoology:wither_cat,static,true,true,false,1.0,true,true,12.0,4.5625,4.699999988079071,2,body,true,true,CLICK
+11,enderzoology:wither_cat,static,true,false,false,0.0,true,true,12.0,-1.0,4.699999988079071,11,gap,false,true,CLICK
+12,aquaculture:arapaima,static,true,true,false,1.0,true,true,12.0,4.413347601041338,4.5999999940395355,2,body,true,true,CLICK
+13,aquaculture:arapaima,static,true,false,false,0.0,true,true,12.0,-1.0,4.5999999940395355,11,gap,false,true,CLICK
+14,aquaculture:atlantic_cod,static,true,true,false,1.0,true,true,12.0,4.649063649613473,4.75,2,body,true,true,CLICK
+15,aquaculture:atlantic_cod,static,true,false,false,0.0,true,true,12.0,-1.0,4.75,11,gap,false,true,CLICK

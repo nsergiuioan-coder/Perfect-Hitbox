@@ -1,0 +1,8 @@
+{
+  "mode": "pack",
+  "jar": "perfecthitbox-0.6.0-alpha.29.jar",
+  "sha256": "11be15a1a209c812cf5fc0cc9a07b5711a7a6a53da7093a53c555420076a75f4",
+  "fixture": "fed31157b9e1d17f74968835e1811a765d8db5667a375311982cc79339ba914a",
+  "generation": "poses-v15",
+  "cases": 232
+}

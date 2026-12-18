@@ -186,6 +186,13 @@ public final class Preload {
         }
     }
 
+    /** Only these two consumers can participate in begin/end. Ordinary
+     * drawing can bypass all capture state, including third-party sinks. */
+    public static boolean recording(VertexConsumer sink){
+        return (sink instanceof VertexTap || sink instanceof ClickGeometry.Sink) &&
+                (ClickGeometry.sampling() || Capture.tracking());
+    }
+
     public static void begin(VertexConsumer sink, Shape shape, Matrix4f pose) {
         if (ENABLED && shape != null && sink instanceof VertexTap tap && tap.mode == Assembler.Mode.QUADS &&
                 pose.isFinite() && pose.isAffine() && pose.determinant3x3()!=0) {

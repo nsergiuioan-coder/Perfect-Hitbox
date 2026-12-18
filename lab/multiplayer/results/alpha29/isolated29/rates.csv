@@ -1,0 +1,6 @@
+index,id,finalize,uuid,serverVariant,clientVariant,spawnSyncDiff,width,height,tp,tn,fp,fn,percent,sizesEqual,variantsEqual,blocked
+0,mowziesmobs:elokosa_howler,COMMAND,8fc40bb7-2d4d-401a-9c23-7c3251c7ad85,,,,0.7,0.7,495,227,0,4,99.44903581267218,True,True,0
+1,enderzoology:fallen_knight,COMMAND,7c1710bc-5d07-405b-a434-1ab907c660e8,,,,0.6,1.99,353,366,2,5,99.0358126721763,True,True,0
+2,mutantmonsters:creeper_minion,COMMAND,72a0489e-40c5-4a79-a117-032866e76777,,,,0.3,0.85,587,139,0,0,100.0,True,True,0
+3,cataclysm:deepling_angler,COMMAND,b4344c6a-1519-4fa4-82fe-272858364817,,,,0.65,2.45,507,219,0,0,100.0,True,True,0
+4,cataclysm:drowned_host,COMMAND,961b5b92-11bb-4800-84b2-65162e59bcaf,,,,0.6,1.95,454,266,0,6,99.17355371900827,True,True,0

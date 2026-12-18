@@ -113,6 +113,11 @@ public final class Transitions {
         if(transition.walking())walks.put(pose,transition);
         faces+=pose.faces();units+=transition.cost();
     }
+    // A cached transition can replace the observed mesh. The broad phase
+    // must not use a smaller base envelope in that case.
+    static boolean mayReplace(Mob mob,PoseProfile profile){
+        return !cache.isEmpty() && (tracked.containsKey(mob) || walks.containsKey(profile));
+    }
     static WalkTransition walk(PoseProfile pose){return walks.get(pose);}
 
     private static boolean current(UUID key){

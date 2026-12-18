@@ -46,13 +46,13 @@ abstract class CubeMixin {
             ci.cancel();
             return;
         }
-        if (perfecthitbox$shape != null && (perfecthitbox.client.ClickGeometry.sampling() || perfecthitbox.client.Capture.tracking()))
+        if (perfecthitbox$shape != null && Preload.recording(sink))
             Preload.begin(sink, perfecthitbox$shape, pose.pose());
     }
 
     @Inject(method="compile", at=@At("RETURN"))
     private void perfecthitbox$end(PoseStack.Pose pose, VertexConsumer sink, int light, int overlay, int color, CallbackInfo ci) {
-        if (perfecthitbox$shape != null && (perfecthitbox.client.ClickGeometry.sampling() || perfecthitbox.client.Capture.tracking()))
+        if (perfecthitbox$shape != null && Preload.recording(sink))
             Preload.end(sink);
     }
 }

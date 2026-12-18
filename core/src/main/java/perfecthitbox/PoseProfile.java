@@ -221,6 +221,24 @@ public final class PoseProfile {
         double sum=(1-Math.cos(a))/(1-Math.cos(s)),diff=Math.sin(a)/Math.sin(s);
         return new double[]{(sum-diff)*.5,1-sum,(sum+diff)*.5};
     }
+    private double axisLimit(){return extent*1.65+(localYaw==null?0:2);}
+
+    /** Conservative rejection only for a fixed choice of profile. The local
+     * slabs in distance() fit inside this rotation-independent sphere. Enlarge
+     * it for every position accepted by replay, including the live blocker.
+     * Defer ambiguous inputs to the normal validation path. */
+    public boolean outsideReplay(Ray ray,double x,double y,double z,double width,double height){
+        Vec origin=ray.origin(),dir=ray.unitDirection();
+        double dx=x-origin.x(),dy=y-origin.y(),dz=z-origin.z();
+        double norm=dir.x()*dir.x()+dir.y()*dir.y()+dir.z()*dir.z();
+        if(!(width>0 && height>0 && norm>.99 && norm<1.01 && ray.reach()>0 &&
+                ray.reach()<=1e6 && Math.abs(dx)+Math.abs(dy)+Math.abs(dz)<=1e7))return false;
+        double t=Math.clamp((dx*dir.x()+dy*dir.y()+dz*dir.z())/norm,0,ray.reach());
+        dx-=dir.x()*t;dy-=dir.y()*t;dz-=dir.z()*t;
+        double radius=axisLimit()*Math.sqrt(2*width*width+height*height)+RemoteMotion.MAX_REPLAY_SHIFT+1e-6;
+        return dx*dx+dy*dy+dz*dz>radius*radius;
+    }
+
     public double distance(Ray ray,double width,double height,double yaw,double head,double pitch) {
         return distance(ray,width,height,yaw,head,pitch,0,1);
     }
@@ -234,7 +252,7 @@ public final class PoseProfile {
         var o=new Vec((c*p.x()+s*p.z())/width,p.y()/height,(c*p.z()-s*p.x())/width);
         var dir=new Vec((c*d.x()+s*d.z())/width,d.y()/height,(c*d.z()-s*d.x())/width);
         var local=new Ray(o,dir,ray.reach());
-        double limit=extent*1.65+(localYaw==null?0:2);
+        double limit=axisLimit();
         double near=0,far=ray.reach();
         for(int k=0;k<3;k++){
             double x=k==0?o.x():k==1?o.y():o.z(),v=k==0?dir.x():k==1?dir.y():dir.z();

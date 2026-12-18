@@ -61,6 +61,31 @@ class RemoteTimingTest {
         assertEquals(NONE,other.delay(800*MS));
     }
 
+    @Test void retainsOnlyTheConsecutiveCorroboratedSuffix(){
+        // A genuine latency change with overlapping jitter. The last three
+        // samples are mutually consistent even though the oldest is not.
+        sample(0,40);
+        sample(250,46);
+        sample(500,65);
+        sample(1500,77);
+        sample(2500,88);
+        assertEquals(3,clock.samples(2630*MS));
+        assertEquals(77,clock.rttMillis(2630*MS));
+        sample(3500,100);
+        sample(4500,112);
+        sample(5500,102);
+        sample(6500,110);
+        sample(7500,70);
+        assertEquals(3,clock.samples(7700*MS));
+        assertEquals(102,clock.rttMillis(7700*MS));
+        sample(8500,59);
+        assertEquals(2,clock.samples(8700*MS));
+        assertEquals(NONE,clock.delay(8700*MS));
+        sample(8750,150);
+        assertEquals(1,clock.samples(8950*MS));
+        assertEquals(NONE,clock.delay(8950*MS));
+    }
+
     @Test void oneDelayedReplyCannotGrantAdditionalRewind(){
         for(int i=0;i<5;i++)sample(i*1000,60);
         sample(5000,90);

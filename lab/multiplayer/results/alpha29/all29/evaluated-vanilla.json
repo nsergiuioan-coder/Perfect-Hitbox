@@ -1,0 +1,500 @@
+{
+  "requested": 81,
+  "evaluated": 81,
+  "pass99": 81,
+  "rays": 58806,
+  "fp": 11,
+  "fn": 9,
+  "agreement": 99.96598986497976,
+  "excluded": {},
+  "types": 81,
+  "everySamplePasses": 81,
+  "samples": {
+    "minecraft:dolphin": [
+      {
+        "index": 239,
+        "errors": 0
+      }
+    ],
+    "minecraft:armadillo": [
+      {
+        "index": 240,
+        "errors": 1
+      }
+    ],
+    "minecraft:tadpole": [
+      {
+        "index": 241,
+        "errors": 0
+      }
+    ],
+    "minecraft:bee": [
+      {
+        "index": 242,
+        "errors": 0
+      }
+    ],
+    "minecraft:spider": [
+      {
+        "index": 243,
+        "errors": 0
+      }
+    ],
+    "minecraft:polar_bear": [
+      {
+        "index": 244,
+        "errors": 0
+      }
+    ],
+    "minecraft:pillager": [
+      {
+        "index": 245,
+        "errors": 0
+      }
+    ],
+    "minecraft:rabbit": [
+      {
+        "index": 246,
+        "errors": 0
+      }
+    ],
+    "minecraft:allay": [
+      {
+        "index": 247,
+        "errors": 0
+      }
+    ],
+    "minecraft:bat": [
+      {
+        "index": 248,
+        "errors": 0
+      }
+    ],
+    "minecraft:slime": [
+      {
+        "index": 249,
+        "errors": 0
+      }
+    ],
+    "minecraft:salmon": [
+      {
+        "index": 250,
+        "errors": 0
+      }
+    ],
+    "minecraft:strider": [
+      {
+        "index": 251,
+        "errors": 0
+      }
+    ],
+    "minecraft:fox": [
+      {
+        "index": 252,
+        "errors": 0
+      }
+    ],
+    "minecraft:guardian": [
+      {
+        "index": 253,
+        "errors": 1
+      }
+    ],
+    "minecraft:husk": [
+      {
+        "index": 254,
+        "errors": 0
+      }
+    ],
+    "minecraft:tropical_fish": [
+      {
+        "index": 255,
+        "errors": 0
+      }
+    ],
+    "minecraft:witch": [
+      {
+        "index": 256,
+        "errors": 0
+      }
+    ],
+    "minecraft:creeper": [
+      {
+        "index": 257,
+        "errors": 0
+      }
+    ],
+    "minecraft:stray": [
+      {
+        "index": 258,
+        "errors": 0
+      }
+    ],
+    "minecraft:shulker": [
+      {
+        "index": 259,
+        "errors": 0
+      }
+    ],
+    "minecraft:zombie": [
+      {
+        "index": 260,
+        "errors": 0
+      }
+    ],
+    "minecraft:axolotl": [
+      {
+        "index": 261,
+        "errors": 0
+      }
+    ],
+    "minecraft:ravager": [
+      {
+        "index": 262,
+        "errors": 0
+      }
+    ],
+    "minecraft:evoker": [
+      {
+        "index": 263,
+        "errors": 0
+      }
+    ],
+    "minecraft:warden": [
+      {
+        "index": 264,
+        "errors": 0
+      }
+    ],
+    "minecraft:wither_skeleton": [
+      {
+        "index": 265,
+        "errors": 0
+      }
+    ],
+    "minecraft:endermite": [
+      {
+        "index": 266,
+        "errors": 0
+      }
+    ],
+    "minecraft:cow": [
+      {
+        "index": 267,
+        "errors": 0
+      }
+    ],
+    "minecraft:cod": [
+      {
+        "index": 268,
+        "errors": 0
+      }
+    ],
+    "minecraft:magma_cube": [
+      {
+        "index": 269,
+        "errors": 0
+      }
+    ],
+    "minecraft:camel": [
+      {
+        "index": 270,
+        "errors": 3
+      }
+    ],
+    "minecraft:chicken": [
+      {
+        "index": 271,
+        "errors": 0
+      }
+    ],
+    "minecraft:skeleton": [
+      {
+        "index": 272,
+        "errors": 0
+      }
+    ],
+    "minecraft:parrot": [
+      {
+        "index": 273,
+        "errors": 0
+      }
+    ],
+    "minecraft:mule": [
+      {
+        "index": 274,
+        "errors": 1
+      }
+    ],
+    "minecraft:zombie_horse": [
+      {
+        "index": 275,
+        "errors": 2
+      }
+    ],
+    "minecraft:turtle": [
+      {
+        "index": 276,
+        "errors": 0
+      }
+    ],
+    "minecraft:pig": [
+      {
+        "index": 277,
+        "errors": 0
+      }
+    ],
+    "minecraft:drowned": [
+      {
+        "index": 278,
+        "errors": 0
+      }
+    ],
+    "minecraft:horse": [
+      {
+        "index": 279,
+        "errors": 1
+      }
+    ],
+    "minecraft:vindicator": [
+      {
+        "index": 280,
+        "errors": 0
+      }
+    ],
+    "minecraft:breeze": [
+      {
+        "index": 281,
+        "errors": 0
+      }
+    ],
+    "minecraft:piglin_brute": [
+      {
+        "index": 282,
+        "errors": 0
+      }
+    ],
+    "minecraft:snow_golem": [
+      {
+        "index": 283,
+        "errors": 2
+      }
+    ],
+    "minecraft:hoglin": [
+      {
+        "index": 284,
+        "errors": 0
+      }
+    ],
+    "minecraft:llama": [
+      {
+        "index": 285,
+        "errors": 0
+      }
+    ],
+    "minecraft:elder_guardian": [
+      {
+        "index": 286,
+        "errors": 3
+      }
+    ],
+    "minecraft:sniffer": [
+      {
+        "index": 287,
+        "errors": 0
+      }
+    ],
+    "minecraft:wither": [
+      {
+        "index": 288,
+        "errors": 0
+      }
+    ],
+    "minecraft:illusioner": [
+      {
+        "index": 289,
+        "errors": 0
+      }
+    ],
+    "minecraft:wolf": [
+      {
+        "index": 290,
+        "errors": 0
+      }
+    ],
+    "minecraft:zombified_piglin": [
+      {
+        "index": 291,
+        "errors": 0
+      }
+    ],
+    "minecraft:bogged": [
+      {
+        "index": 292,
+        "errors": 0
+      }
+    ],
+    "minecraft:glow_squid": [
+      {
+        "index": 293,
+        "errors": 0
+      }
+    ],
+    "minecraft:enderman": [
+      {
+        "index": 294,
+        "errors": 0
+      }
+    ],
+    "minecraft:phantom": [
+      {
+        "index": 295,
+        "errors": 1
+      }
+    ],
+    "minecraft:frog": [
+      {
+        "index": 296,
+        "errors": 0
+      }
+    ],
+    "minecraft:wandering_trader": [
+      {
+        "index": 297,
+        "errors": 0
+      }
+    ],
+    "minecraft:blaze": [
+      {
+        "index": 298,
+        "errors": 0
+      }
+    ],
+    "minecraft:piglin": [
+      {
+        "index": 299,
+        "errors": 2
+      }
+    ],
+    "minecraft:panda": [
+      {
+        "index": 300,
+        "errors": 0
+      }
+    ],
+    "minecraft:donkey": [
+      {
+        "index": 301,
+        "errors": 1
+      }
+    ],
+    "minecraft:skeleton_horse": [
+      {
+        "index": 302,
+        "errors": 2
+      }
+    ],
+    "minecraft:goat": [
+      {
+        "index": 303,
+        "errors": 0
+      }
+    ],
+    "minecraft:giant": [
+      {
+        "index": 304,
+        "errors": 0
+      }
+    ],
+    "minecraft:zombie_villager": [
+      {
+        "index": 305,
+        "errors": 0
+      }
+    ],
+    "minecraft:silverfish": [
+      {
+        "index": 306,
+        "errors": 0
+      }
+    ],
+    "minecraft:sheep": [
+      {
+        "index": 307,
+        "errors": 0
+      }
+    ],
+    "minecraft:cat": [
+      {
+        "index": 308,
+        "errors": 0
+      }
+    ],
+    "minecraft:iron_golem": [
+      {
+        "index": 309,
+        "errors": 0
+      }
+    ],
+    "minecraft:zoglin": [
+      {
+        "index": 310,
+        "errors": 0
+      }
+    ],
+    "minecraft:pufferfish": [
+      {
+        "index": 311,
+        "errors": 0
+      }
+    ],
+    "minecraft:cave_spider": [
+      {
+        "index": 312,
+        "errors": 0
+      }
+    ],
+    "minecraft:villager": [
+      {
+        "index": 313,
+        "errors": 0
+      }
+    ],
+    "minecraft:ocelot": [
+      {
+        "index": 314,
+        "errors": 0
+      }
+    ],
+    "minecraft:vex": [
+      {
+        "index": 315,
+        "errors": 0
+      }
+    ],
+    "minecraft:ghast": [
+      {
+        "index": 316,
+        "errors": 0
+      }
+    ],
+    "minecraft:trader_llama": [
+      {
+        "index": 317,
+        "errors": 0
+      }
+    ],
+    "minecraft:mooshroom": [
+      {
+        "index": 318,
+        "errors": 0
+      }
+    ],
+    "minecraft:squid": [
+      {
+        "index": 319,
+        "errors": 0
+      }
+    ]
+  }
+}

@@ -3,6 +3,7 @@ package perfecthitbox;
 /** Rebuild vanilla's three-step interpolation from transmitted destinations
  * in the order received by one observer. All coordinates come from the server. */
 public final class RemoteMotion {
+    public static final double MAX_REPLAY_SHIFT=1.25;
     private static final int SIZE=56;
     public record Walk(float speed,float phase){}
     private final double[] xyz=new double[3*SIZE];
@@ -123,7 +124,7 @@ public final class RemoteMotion {
         if(schedule<0 || schedule>2 || receivedAt-prev<0 || now-prev>5)return REJECTED;
         if(far(px-x,py-y,pz-z,.90)){
             if(!(width>0) || !Double.isFinite(width) || smooth<Math.max(last-prev+3,last-first)
-                    || far(px-ax,py-ay,pz-az,.25) || far(px-x,py-y,pz-z,1.25))return REJECTED;
+                    || far(px-ax,py-ay,pz-az,.25) || far(px-x,py-y,pz-z,MAX_REPLAY_SHIFT))return REJECTED;
             boolean broad=width>1.5 && !far(px-x,py-y,pz-z,width*.625);
             if(!broad){
                 // Do not charge the vanilla interpolation lag to the network.
