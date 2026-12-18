@@ -8,7 +8,7 @@ Hitbox per gli attacchi corpo a corpo che seguono la forma dei mob vanilla e mod
 
 ## Installazione
 
-1. Metti il JAR nella cartella `mods` e rimuovi eventuali versioni precedenti di Perfect Hitbox e il vecchio componente Midnight.
+1. Metti il JAR nella cartella `mods` e rimuovi eventuali versioni precedenti di Perfect Hitbox e l’eventuale vecchio adattatore Midnight di Perfect Hitbox. L’addon `midnight-charybdis-1.0.0.jar` aggiunge il boss e può restare installato.
 2. In singleplayer entra nel mondo. I profili vengono generati automaticamente.
 3. In multiplayer installa la stessa versione su client e server per compensare il movimento. Un amministratore di livello 4 con la mod può fornire al server i profili mancanti al primo accesso.
 

@@ -4,7 +4,7 @@
 
 ## Installazione
 
-Metti una sola copia di `perfecthitbox-1.0.0.jar` nella cartella `mods` e rimuovi le versioni precedenti di Perfect Hitbox e il vecchio componente Midnight. In singleplayer basta installare la mod nel client. Per la compensazione del movimento in multiplayer usa la stessa versione su client e server.
+Metti una sola copia di `perfecthitbox-1.0.0.jar` nella cartella `mods` e rimuovi le versioni precedenti di Perfect Hitbox e l’eventuale vecchio adattatore Midnight di Perfect Hitbox. L’addon `midnight-charybdis-1.0.0.jar` aggiunge il boss e può restare installato. In singleplayer basta installare la mod nel client. Per la compensazione del movimento in multiplayer usa la stessa versione su client e server.
 
 La sincronizzazione visiva è facoltativa. Per abilitarla aggiungi `-Dperfecthitbox.visualSync=true` agli argomenti JVM sia del client sia del server. Può cambiare la posizione visibile delle parti animate.
 
