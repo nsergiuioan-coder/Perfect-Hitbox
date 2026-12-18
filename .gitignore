@@ -7,3 +7,19 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
+
+# Build and benchmark output
+/artifacts/
+/lab/inputs/
+/lab/results/
+/lab/multiplayer/results/
+/lab/multiplayer/out*/
+/lab/cobblemon/*.csv
+*.log
+
+# Local IDE and OS files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

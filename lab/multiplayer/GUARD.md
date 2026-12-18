@@ -2,12 +2,12 @@
 
 `guard.py` avvia un client e un server NeoForge GameTest in due processi separati su TCP locale. Compilazione delle fixture e gioco usano desktop Windows privati. Il banco usa una mucca, portata iniziale di 3 blocchi e un giocatore in sopravvivenza.
 
-Preparare Windows, Python 3.11 o successivo, JDK 21, `launch.json` e la cache `poses-v14` come indicato nel [README](README.md). Usare il JAR di Perfect Hitbox che si vuole verificare. Le modalità `--live` e `--hold-echo` richiedono le API di sincronizzazione dei frame. Entrambi i processi ricevono una copia dei profili.
+Preparare Windows, Python 3.11 o successivo, JDK 21, `launch.json` e la cache `poses-v15` come indicato nel [README](README.md). Usare il JAR di Perfect Hitbox che si vuole verificare. Le modalità `--live` e `--hold-echo` richiedono le API di sincronizzazione dei frame. Entrambi i processi ricevono una copia dei profili.
 
 Eseguire da questa directory in PowerShell. Ogni prova richiede una nuova directory di output. La prima riga di comando con `--check` controlla gli input senza avviare Java.
 
 ```powershell
-$common = @('--hidden', '--jar', '../inputs/perfecthitbox.jar', '--launch', '../inputs/runtime/launch.json', '--cache', '../inputs/poses-v14')
+$common = @('--hidden', '--jar', '../inputs/perfecthitbox.jar', '--launch', '../inputs/runtime/launch.json', '--cache', '../inputs/poses-v15')
 python -B guard.py @common --live --check
 python -B guard.py @common --live --out out/guard-live
 python -B guard.py @common --hold 2 --latency-ms 100 --out out/guard-delay

@@ -4,6 +4,8 @@ Minecraft 1.21.1, NeoForge 21.1.268, Java 21. La cartella mods conteneva 38 JAR 
 
 ## Verifica delle misure
 
+I [CSV originali](https://github.com/nsergiuioan-coder/Perfect-Hitbox/tree/v1.0.0/lab/cobblemon) sono nel tag `v1.0.0`. Esegui i comandi seguenti nella [copia di quel tag](../README.md#riprodurre-le-verifiche-della-versione-100).
+
 Dalla radice del progetto eseguire `python lab/cobblemon/verify.py` con Python 3, senza dipendenze. Lo script ricalcola le percentuali e confronta le griglie del server integrato e di quello dedicato. Per ogni versione il riferimento è il modello del relativo esemplare. Ogni griglia ha 11 × 11 raggi frontali a 5 blocchi, con portata massima di 20 blocchi. Una specie supera il 99% con al massimo un errore su 121.
 
 | Prova | Specie ≥ 99% | Accordo | Falsi positivi | Falsi negativi |

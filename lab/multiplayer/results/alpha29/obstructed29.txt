@@ -1,5 +1,0 @@
-mowziesmobs:elokosa_howler
-enderzoology:fallen_knight
-mutantmonsters:creeper_minion
-cataclysm:deepling_angler
-cataclysm:drowned_host

@@ -1,0 +1,7 @@
+# Preserve the packaged resource bytes of release 1.0.0 across checkouts.
+/mod/src/main/resources/*.json text eol=lf
+/mod/src/main/resources/META-INF/neoforge.mods.toml text eol=crlf
+/gradlew text eol=lf
+/gradlew.bat text eol=crlf
+*.jar binary
+*.gz binary
