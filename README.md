@@ -25,3 +25,7 @@ La mod riguarda gli attacchi corpo a corpo dei giocatori contro i mob. PvP, proi
 Con JDK 21, esegui `./gradlew :core:test :mod:jar` dalla radice del progetto. Su Windows usa `.\gradlew.bat :core:test :mod:jar`. Trovi il JAR in `mod/build/libs/`.
 
 [Strumenti di test](lab/README.md) · [Archivio delle prove della 1.0.0](https://github.com/nsergiuioan-coder/Perfect-Hitbox/tree/v1.0.0/lab)
+
+## Licenza
+
+[All Rights Reserved (ARR)](LICENSE) · © 2026 blockaggio. I componenti di terzi mantengono le rispettive licenze.
