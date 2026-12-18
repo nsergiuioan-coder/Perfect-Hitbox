@@ -9,6 +9,7 @@ from hidden import hidden
 
 cli=argparse.ArgumentParser(description=__doc__)
 cli.add_argument("--hidden",action="store_true",required=True)
+cli.add_argument("--replay-age",action="store_true",help="Reapply the recorded baby flag with equipment on restart")
 cli.add_argument("--equipment",type=Path,help="JSON mapping zero-based case index to a server sample path or {id,spawnNbt}. Only HandItems, ArmorItems and optional LeftHanded are copied after COMMAND.")
 for key in ("jar","mods","cache","out","launch"):
     cli.add_argument("--"+key,type=Path,required=True)
@@ -61,6 +62,8 @@ finalize=True
 print("Synced TCP",digest,len(ids),"cases",len(deps),"dependencies",counts,flush=True)
 equipment={}
 equipment_nbt={}
+equipment_age={}
+if a.replay_age and not a.equipment:cli.error("--replay-age requires --equipment")
 if a.equipment:
     if not finalize:cli.error("--equipment requires COMMAND spawn finalization")
     requests=json.loads(a.equipment.read_text(encoding="utf-8-sig"))
@@ -79,6 +82,10 @@ if a.equipment:
         nbt=entry.get("spawnNbt")
         if not isinstance(nbt,str) or not any(name in nbt for name in ("HandItems","ArmorItems")):
             cli.error(f"Missing equipment in spawnNbt at index {key}")
+        if a.replay_age:
+            baby=entry.get("spawn",{}).get("baby")
+            if type(baby)!=bool:cli.error(f"Missing spawn age at index {key}")
+            equipment_age[key]=baby
         equipment_nbt[key]=nbt
         equipment[key]={"id":entry["id"],**source,"sourceIndex":entry.get("index")}
     print("Equipment overrides after COMMAND",equipment,flush=True)
@@ -209,6 +216,7 @@ with tempfile.TemporaryDirectory(prefix="sync-")as tmp:
         for profile in source.glob("*.ph"):
             if key!=generation or profile.name not in missing:shutil.copy(profile,dst)
     (p/"ids").write_text("\n".join(ids))
+    for index,baby in equipment_age.items():(p/("baby"+index)).write_text(str(int(baby)),encoding="ascii")
     for index,nbt in equipment_nbt.items():(p/("equipment"+index)).write_text(nbt,encoding="utf-8")
     (game/"server.properties").write_text("server-ip=127.0.0.1\nserver-port=0\n")
     (client/"options.txt").write_text("version:3465\nrenderDistance:4\nmaxFps:60\nfullscreen:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\ntutorialStep:none\nonboardAccessibility:false\nskipMultiplayerWarning:true\n")

@@ -1,0 +1,36 @@
+{
+  "32": {
+    "count": 32,
+    "moving": 32,
+    "frames": 25287,
+    "client_ticks": 280,
+    "fps": 1806.2029840441858,
+    "frame99_ms": 2.691228,
+    "server_ticks": 280,
+    "tps": 20.002173093233914,
+    "mspt": 1.5449607142857142,
+    "mspt99": 2.21428,
+    "tick_body_ms": 1.433037142857143,
+    "click_us": 124.9,
+    "attempts": 56,
+    "sent": 56,
+    "accepted": 56
+  },
+  "100": {
+    "count": 100,
+    "moving": 100,
+    "frames": 12594,
+    "client_ticks": 280,
+    "fps": 899.5510280391857,
+    "frame99_ms": 3.613642,
+    "server_ticks": 280,
+    "tps": 20.002546324147065,
+    "mspt": 1.4892385714285714,
+    "mspt99": 2.248448999999998,
+    "tick_body_ms": 1.3878092857142856,
+    "click_us": 132.75,
+    "attempts": 56,
+    "sent": 56,
+    "accepted": 56
+  }
+}

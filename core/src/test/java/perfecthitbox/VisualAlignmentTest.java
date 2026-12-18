@@ -34,6 +34,29 @@ class VisualAlignmentTest {
         return new Surface(a,ids);
     }
 
+    @Test void localInstanceVariationSurvivesAQuietFirstComparison()throws Exception{
+        var frames=new short[9][MotionCurves.TICKS][];
+        for(var row:frames)for(int t=0;t<row.length;t++)
+            row[t]=MotionCurves.quantize(shift(actor(),.1+t*.002),1,1);
+        var first=frames[4][0];
+        var close=first.clone();
+        close[18]+=12;
+        assertFalse(PoseProfile.needsInstanceProbes(first,first));
+        assertFalse(PoseProfile.needsInstanceProbes(first,close));
+        var later=first.clone();
+        later[18]+=13;
+        assertTrue(PoseProfile.needsInstanceProbes(first,later));
+        assertFalse(PoseProfile.needsInstanceProbes(first,new short[9]));
+        var broad=first.clone();
+        for(int i=0;i<broad.length;i++)broad[i]+=2;
+        assertTrue(PoseProfile.needsInstanceProbes(first,broad));
+        byte[] base=MotionCurves.encode(frames,true,12,0);
+        assertSame(base,PoseProfile.markUnstable(base,new short[][]{first,close}));
+        byte[] tagged=PoseProfile.markUnstable(base,new short[][]{first,close,later});
+        assertTrue(PoseProfile.read(tagged).visualCandidate());
+        assertSame(base,PoseProfile.markUnstable(base,new short[][]{first,broad,broad}));
+    }
+
     @Test void visualMetadataOnlyMarksUnstableCornersAndLeavesAuthorityUnchanged()throws Exception{
         var original=actor();
         var frames=new short[9][MotionCurves.TICKS][];

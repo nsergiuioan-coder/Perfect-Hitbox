@@ -30,21 +30,18 @@ final class AlignedCubes {
     private DirectPulse pulse;
     private boolean attempted;
     // Render-thread diagnostics. A hit requires the entire ordered body.
-    static long directAttempts,directHits,directMismatches;
+    static long directAttempts,directHits,directMismatches,directUnchanged;
     ModelPart root;
     boolean fast;
 
-    boolean direct(VisualSession session,ModelPart part,PoseStack.Pose pose,double yaw,float partial,float ox,float oy,float oz){
-        if(pulse==null)return false;
+    DirectPulse direct(VisualSession session,ModelPart part,PoseStack.Pose pose,double yaw,float partial,float ox,float oy,float oz){
+        if(pulse==null)return null;
         directAttempts++;
         try {
-            return pose.normal().isFinite() && pulse.ready(root,part,pose,session.quickTarget(yaw,partial),yaw,ox,oy,oz);
-        } catch(RuntimeException | LinkageError incompatible){return false;}
+            fast=pose.normal().isFinite() && pulse.ready(root,part,pose,session.quickTarget(yaw,partial),yaw,ox,oy,oz);
+            return fast?pulse:null;
+        } catch(RuntimeException | LinkageError incompatible){return null;}
     }
-
-    PoseStack.Pose part(ModelPart part,PoseStack.Pose pose){return pulse.part(part,pose);}
-    boolean placed(ModelPart part,PoseStack parent){return pulse.placed(part,parent);}
-    boolean pushed(ModelPart part,PoseStack stack){return pulse.pushed(part,stack);}
 
     boolean begin(){
         if(busy)return false;
@@ -76,7 +73,10 @@ final class AlignedCubes {
         try{
             if(fast){
                 pulse.release();
-                if(pulse.complete() && session!=null)directHits++;
+                if(pulse.complete() && session!=null){
+                    if(pulse.unchanged())directUnchanged++;
+                    else directHits++;
+                }
                 else {
                     // A renderer altered a previously static hierarchy. Never
                     // reuse its preflight assumptions on subsequent draws.

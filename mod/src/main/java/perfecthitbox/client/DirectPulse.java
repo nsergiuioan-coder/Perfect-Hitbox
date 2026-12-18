@@ -104,6 +104,9 @@ final class DirectPulse {
     private final ModelPart[] candidates;
     private final Leaf[] leaves,byCube;
     private final Matrix4f anchor;
+    private final Matrix4f probe=new Matrix4f();
+    private boolean exactLayout=true,unchanged;
+    private double cos,sin,dx,dy,dz;
     private Surface reference;
     private final VisualPulse.Bounds bounds;
     private double yaw=Double.NaN;
@@ -149,6 +152,7 @@ final class DirectPulse {
                     expected.rotate(new Quaternionf().rotationZYX(p.zRot,p.yRot,p.xRot));
                 var m=e.pose.pose();
                 if(!expected.equals(m,1e-6f))return null;
+                if(!expected.equals(m) || p.getClass()!=ModelPart.class)plan.exactLayout=false;
                 for(int j=k;j<end;j++)if(frame.transform(j)!=t)return null;
                 plan.byCube[i]=plan.leaves[plan.moving++]=new Leaf(p,k,shape);
             }else plan.byCube[i]=null;
@@ -206,14 +210,83 @@ final class DirectPulse {
             x-=point.x;y-=point.y;z-=point.z;
             double length=Math.sqrt(x*x+y*y+z*z);
             if(scale<0)scale=length;
-            if(length>max || Math.abs(length-scale)>spread){motionRejects++;return false;}
+            if(length>max || Math.abs(length-scale)>spread){
+                motionRejects++;
+                return reject(leaf,pose,ox,oy,oz);
+            }
             sx+=x;sy+=y;sz+=z;
         }
+        if(!(sx*sx+sy*sy+sz*sz<=sum*sum)){
+            motionRejects++;
+            return reject(null,pose,ox,oy,oz);
+        }
+        return start(pose,false);
+    }
+
+    private boolean start(PoseStack.Pose pose,boolean original){
         index=0;
-        if(!(sx*sx+sy*sy+sz*sz<=sum*sum)){motionRejects++;return false;}
+        unchanged=original;
         parentPose=pose;
         eligibleLeaves+=leaves.length;
         return true;
+    }
+
+    static long pairRejects,sumRejects,uncertain;
+    boolean unchanged(){return unchanged;}
+
+    // The tight preflight margins are insufficient to reject a frame. Check
+    // the actual rounded positions just as AlignedCubes.prepare would. Each
+    // enrolled component covers exactly one distinct, contiguous cube (learn
+    // checked transform identity at every corner). The component roots are
+    // therefore in cube order and the triangle corners are in ascending order.
+    private boolean reject(Leaf failed,PoseStack.Pose pose,float ox,float oy,float oz){
+        if(!exactLayout)return false;
+        var m=pose.pose();
+        if(failed!=null){
+            double length=measure(failed,m,ox,oy,oz);
+            if(length>bounds.limit() || failed!=leaves[0] &&
+                    Math.abs(length-measure(leaves[0],m,ox,oy,oz))>bounds.tolerance()*5){
+                pairRejects++;
+                return start(pose,true);
+            }
+        }else{
+            double x=0,y=0,z=0;
+            for(var leaf:leaves){
+                if(!Double.isFinite(measure(leaf,m,ox,oy,oz)))return false;
+                x+=dx;y+=dy;z+=dz;
+            }
+            if(Math.sqrt(x*x+y*y+z*z)>bounds.tolerance()*leaves.length*3){
+                sumRejects++;
+                return start(pose,true);
+            }
+        }
+        // A close call may still be a valid pulse. Keep full validation.
+        uncertain++;
+        return false;
+    }
+
+    private double measure(Leaf leaf,Matrix4f m,float ox,float oy,float oz){
+        var part=leaf.part;
+        if(part.xRot!=leaf.rx || part.yRot!=leaf.ry || part.zRot!=leaf.rz)return Double.NaN;
+        probe.set(m).translate(part.x/16,part.y/16,part.z/16);
+        if(leaf.rx!=0 || leaf.ry!=0 || leaf.rz!=0)probe.rotate(leaf.rotation);
+        var target=reference.xyz();
+        var ids=reference.indices();
+        var shape=leaf.shape;
+        double x=0,y=0,z=0;
+        int corner=leaf.first;
+        for(int p=0;p<shape.length;p+=12)for(int k=0;k<6;k++){
+            int j=p+switch(k){case 0,3->0;case 1->3;case 2,4->6;default->9;};
+            probe.transformPosition((float)shape[j],(float)shape[j+1],(float)shape[j+2],point);
+            double rx=(double)point.x-ox,rz=(double)point.z-oz;
+            int r=ids[corner++]*3;
+            x+=target[r]-(cos*rx+sin*rz);
+            y+=target[r+1]-((double)point.y-oy);
+            z+=target[r+2]-(cos*rz-sin*rx);
+        }
+        int count=corner-leaf.first;
+        dx=x/count;dy=y/count;dz=z/count;
+        return Math.sqrt(dx*dx+dy*dy+dz*dz);
     }
 
     static long reusedLeaves,eligibleLeaves;
@@ -229,16 +302,19 @@ final class DirectPulse {
         if(index>=byCube.length || stack.getClass()!=PoseStack.class)return false;
         var leaf=byCube[index];
         if(leaf==null || leaf.part!=part || part.getClass()!=ModelPart.class || !part.visible || part.skipDraw)return false;
-        if(!((Object)stack instanceof StackAccess access))return false;
-        int depth=access.perfecthitbox$depth(parentPose);
-        if(depth<1)return false;
+        // Check the stack implementation and acquire the entry once per
+        // body. The push hook still validates the live parent and normals
+        // on every copy and uses vanilla allocation on a trust change.
         if(loan==null){
+            if(!((Object)stack instanceof StackAccess access))return false;
+            int depth=access.perfecthitbox$depth(parentPose);
+            if(depth<1)return false;
             loan=access;
             parentDepth=depth;
-        }else if(loan!=access || parentDepth!=depth)return false;
-        if(entry==null || ((NormalAccess)(Object)entry).perfecthitbox$trusted()!=
-                ((NormalAccess)(Object)parentPose).perfecthitbox$trusted())entry=parentPose.copy();
-        if(access.perfecthitbox$push(parentPose,entry))reusedPushes++;
+            if(entry==null || ((NormalAccess)(Object)entry).perfecthitbox$trusted()!=
+                    ((NormalAccess)(Object)parentPose).perfecthitbox$trusted())entry=parentPose.copy();
+        }else if(loan!=(Object)stack || parentDepth!=loan.perfecthitbox$depth(parentPose))return false;
+        if(loan.perfecthitbox$push(parentPose,entry))reusedPushes++;
         return true;
     }
 
@@ -279,6 +355,7 @@ final class DirectPulse {
         }
         double tol=bounds.tolerance()-MARGIN;
         for(var leaf:leaves)if(!leaf.refresh(target,tol,c,s))return false;
+        cos=c;sin=s;
         reference=target;
         return true;
     }
@@ -293,7 +370,7 @@ final class DirectPulse {
         }
         var leaf=byCube[index];
         index+=owners[index].cubes.length;
-        if(leaf==null)return pose;
+        if(leaf==null || unchanged)return pose;
         // The private copy lives only for one leaf compile. No shared model,
         // stack or original buffer is modified, even if a renderer throws.
         if(scratch==null || ((NormalAccess)(Object)scratch).perfecthitbox$trusted()!=

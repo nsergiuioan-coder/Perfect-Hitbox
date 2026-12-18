@@ -117,7 +117,17 @@ public final class Melee {
         var server=player.serverLevel().getServer();
         if(!player.connection.getConnection().isMemoryConnection()){
             double delay=RemoteTimingServer.delay(player);
+            if(delay==NO_MATCH)delay=FrameSync.measuredDelay(player);
             int[] frames=FrameSync.consume(player,delay);
+            // A negotiated, timed stream lost its receipt during a fast
+            // crossing. Falling back to live geometry can reverse a miss.
+            if(frames==null && delay!=NO_MATCH && VisualSync.ENABLED && requested instanceof Mob mob){
+                var trail=trails.get(mob);
+                var tracked=clocks.get(player);
+                var clock=tracked==null?null:tracked.get(mob);
+                if(clock!=null && clock.synced && trail!=null && trail.remote!=null &&
+                    trail.remote.rapid(server.getTickCount()))return null;
+            }
             return frames==null?Timing.LIVE:new Timing(delay,null,frames);
         }
         if(!server.isSingleplayerOwner(player.getGameProfile()))return Timing.LIVE;
@@ -143,9 +153,20 @@ public final class Melee {
         TrackedMotion path;
         RemoteMotion remote;
         void reset(){if(path!=null)path.reset();if(remote!=null)remote.reset();}
-        int tick,observers;
+        int tick,observers,synced;
         float width,height;
         double scale;
+    }
+
+    // Let the tracker send its own position packet before the next regular
+    // update. Do not write to the mob, interpolation state or packet codec.
+    public static boolean catchUp(Mob mob,ServerEntity tracker,int interval){
+        if(!VisualSync.ENABLED || interval<=1 || interval>4 || mob.isPassenger() || mob.isMultipartEntity())
+            return false;
+        var trail=trails.get(mob);
+        return trail!=null && trail.remote!=null &&
+            RemoteMotion.catchUp(interval,trail.observers,trail.synced,
+                mob.trackingPosition().distanceToSqr(tracker.getPositionBase()));
     }
 
     // sendChanges runs before the entity tick. Its position base is the last
@@ -191,7 +212,7 @@ public final class Melee {
         final int tracked;
         InitialPose initial;
         float initialPitch;
-        boolean observing;
+        boolean observing,synced;
         int origin,first,start;
         Clock(int tracked){this.tracked=tracked;origin=-1;}
         int elapsed(int age,boolean followsAge){
@@ -219,6 +240,7 @@ public final class Melee {
             Clock prev=clocks.computeIfAbsent(player,k->new WeakHashMap<>()).put(mob,clock);
             var trail=trails.computeIfAbsent(mob,k->new Trail());
             if(prev==null || !prev.observing)trail.observers++;
+            else if(prev.synced)trail.synced--;
             var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
             var base=PoseSync.get(id);
             if(base!=null && base.retainsInitialAngles()){
@@ -236,6 +258,11 @@ public final class Melee {
                 if(trail.path==null)trail.path=new TrackedMotion();
             }else if(RemoteTimingServer.eligible(player) && player.connection.hasChannel(FrameSync.Echo.TYPE)){
                 if(trail.remote==null)trail.remote=new RemoteMotion();
+                if(VisualSync.available(id) && player.connection.hasChannel(VisualSync.Reference.TYPE) &&
+                        player.connection.hasChannel(FrameSync.Marker.TYPE)){
+                    clock.synced=true;
+                    trail.synced++;
+                }
                 FrameSync.paired(player,clock.start);
             }
         }
@@ -246,7 +273,10 @@ public final class Melee {
             var tracked=clocks.get(player);
             Clock prev=tracked==null?null:tracked.remove(mob);
             Trail trail=trails.get(mob);
-            if(prev!=null && prev.observing && trail!=null && --trail.observers==0)trails.remove(mob);
+            if(prev!=null && prev.observing && trail!=null){
+                if(prev.synced)trail.synced--;
+                if(--trail.observers==0)trails.remove(mob);
+            }
         }
     }
     private static Selection candidate(ServerPlayer player,Entity entity,Vec3 eye,Vec3 direction,Vec3 end,double reach,Vec position,Phase stamp,double remoteDelay) {
@@ -425,7 +455,9 @@ public final class Melee {
             Clock clock=tracked==null?null:tracked.get(root(requested));
             if(clock==null || !clock.observing)return false;
         }
-        Selection result=nearest(player,clickTiming(player,requested),requested);
+        Timing timing=clickTiming(player,requested);
+        if(timing==null)return false;
+        Selection result=nearest(player,timing,requested);
         return result!=null && result.entity()==requested;
     }
 }

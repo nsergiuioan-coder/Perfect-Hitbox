@@ -23,6 +23,7 @@ final class PoseRecorder {
     private boolean ageDriven;
     private static final int[] IDS=IdMotion.probeIds();
     private short[][] idSamples;
+    private boolean neutralMatched;
     private short[] firstStatic;
     private int idIndex;
     private int gap=2;
@@ -203,7 +204,13 @@ final class PoseRecorder {
                 if(idSamples==null){
                     // Avoid touching IDs for renderers with stable first frames.
                     short[] initial=sample(mc,0,4,0);
-                    if(difference(initial,frames[4][0])<=initial.length){angle=-1;return false;}
+                    if(!PoseProfile.needsInstanceProbes(frames[4][0],initial)){
+                        // Independent constructors can draw nearly the same pose
+                        // by chance. Confirm once on a later scheduling credit.
+                        if(neutralMatched || state!=PoseBundle.NONE || clip || budget!=null)angle=-1;
+                        neutralMatched=true;
+                        return false;
+                    }
                     idSamples=new short[IDS.length][];
                 }else{
                     idSamples[idIndex]=sample(mc,0,4,0,IDS[idIndex]);
@@ -265,7 +272,7 @@ final class PoseRecorder {
         neutral=null;budget=null;current=null;ranking=null;positiveYaw=null;localYaw=null;
         moving=view=ageDriven=false;rotates=true;
         ageError=relativeError=0;sparse=null;gap=2;
-        idSamples=null;idIndex=0;firstStatic=null;
+        idSamples=null;idIndex=0;neutralMatched=false;firstStatic=null;
         angle=-2;tick=0;
     }
     private boolean step(Minecraft mc) throws IOException {

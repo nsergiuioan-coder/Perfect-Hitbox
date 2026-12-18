@@ -1,0 +1,15 @@
+{
+  "importBuild": "2a779f64e2f957a699c8d1c2db5441acea4485e727a3deec8737cbb2c4482bb9",
+  "restartBuild": "2a779f64e2f957a699c8d1c2db5441acea4485e727a3deec8737cbb2c4482bb9",
+  "restored": 320,
+  "imported": 12,
+  "operatorImport": false,
+  "equipmentMatched": 30,
+  "ageMatched": 30,
+  "changedMounts": 2,
+  "changedRaysSameMount": 187,
+  "changedRaysOtherMount": 260,
+  "rays": 21780,
+  "errors": 22,
+  "above99": 30
+}

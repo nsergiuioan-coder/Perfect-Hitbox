@@ -66,6 +66,14 @@ public class RemoteServer {
                 if(level.players().isEmpty())return;
                 var player=level.players().getFirst();
                 if(player.hasPermissions(4))throw new AssertionError("Unexpected admin");
+                // Optional fault injection confined to this local test server.
+                // Remove only the independent ping sample cache. The normal
+                // frame challenges, input and validation stay untouched.
+                if(Boolean.getBoolean("lab.coldClock")){
+                    var clocks=Class.forName("perfecthitbox.RemoteTimingServer").getDeclaredField("CLOCKS");
+                    clocks.setAccessible(true);
+                    ((Map<?,?>)clocks.get(null)).remove(player.connection);
+                }
                 String[] row=cases.get(stage).split(",");
                 int rtt=Integer.parseInt(row[0]),reach=Integer.parseInt(row[1]);
                 if(state==0) {

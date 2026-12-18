@@ -66,6 +66,7 @@ def arguments():
     group.add_argument("--delays",default="0,30,60,100,150,250",help="Added RTT in ms")
     group.add_argument("--travel",type=float,default=1,help="Multiplier for lateral displacement in the moving and gap scenes")
     group.add_argument("--audit-visual",action="store_true",help="Log alpha.23 visual registration for each probe")
+    group.add_argument("--cold-clock",action="store_true",help="Accuracy control only. Keep the optional ping cache cold")
     group.add_argument("--reaches",default="3,12,16,20")
     group.add_argument("--type",default="minecraft:cow")
     group.add_argument("--gap",action="store_true",help="Also send intentionally missed rays")
@@ -83,6 +84,7 @@ def arguments():
     if not a.check and (not a.out or a.out.exists()):
         p.error("Supply --out with a new directory name")
     if a.guardians and (a.mode!="perf" or a.boss):p.error("--guardians needs perf without --boss")
+    if a.cold_clock and a.mode!="accuracy":p.error("--cold-clock needs accuracy")
     if (a.mode!="perf" and a.boss) or (a.mode=="perf" and a.pack) or (
             a.mode!="accuracy" and (a.gap or a.static or a.server_only or a.transitions)):
         p.error("Wrong mode for selected options")
@@ -200,6 +202,7 @@ def run_pair(a,launch,base,fixtures,mode):
     common={"lab.port":port,"lab.sync":p,"lab.product":str(client_on).lower()}
     if accuracy:
         common["lab.travel"]=a.travel
+        if a.cold_clock:common["lab.coldClock"]="true"
         if a.audit_visual:common["lab.auditVisual"]="true"
     if a.guardians:common["lab.guardians"]="true"
     if a.visual_sync:common["perfecthitbox.visualSync"]="true"
@@ -258,7 +261,7 @@ def main():
     a.out=a.out.resolve()
     a.out.mkdir(parents=True)
     save(a.out/"setup.json",dict(mode=a.mode,product=a.jar.name,sha256=a.digest,scenes=a.scenes,generation=a.generation,
-        cases=a.cases,order=a.order,visual_sync=a.visual_sync,travel=a.travel,audit_visual=a.audit_visual,guardians=a.guardians,server_only=a.server_only,warm=a.warm,seconds=a.seconds,reach=a.reach,
+        cases=a.cases,order=a.order,visual_sync=a.visual_sync,travel=a.travel,audit_visual=a.audit_visual,cold_clock=a.cold_clock,guardians=a.guardians,server_only=a.server_only,warm=a.warm,seconds=a.seconds,reach=a.reach,
         settle_ticks=a.settle,transitions={x.name:sha(x)for x in a.transition_files},
         profiles={x.name:sha(x) for x in a.profiles},sources={x.name:sha(x)for x in HERE.iterdir()if x.suffix in (".java",".py")}))
     with tempfile.TemporaryDirectory(prefix="ph-tcp-") as tmp:

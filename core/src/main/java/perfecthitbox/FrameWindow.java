@@ -3,8 +3,15 @@ package perfecthitbox;
 /** Per-connection echo history. All calls run on the server thread.
  * Only server-issued markers can contribute a tick to the history. */
 public final class FrameWindow {
-    private static final int WINDOW=16, HISTORY=12, MAX_AGE=4, MAX_GAP=3;
+    // Repeated destination changes can restart interpolation every tick.
+    // Six extra already-confirmed samples reduce residual error by (2/3)^6.
+    // The token window, maximum receipt age and attack TTL remain unchanged.
+    private static final int WINDOW=16, HISTORY=18, MAX_AGE=4, MAX_GAP=3;
     private final long[] first=new long[WINDOW], repeat=new long[WINDOW];
+    private final long[] issuedNanos=new long[WINDOW];
+    private final long[] roundTrips=new long[3];
+    private int measured;
+    private boolean timed;
     private final int[] ticks=new int[HISTORY];
     private final int[] sequence=new int[64];
     private int sequenceSize,cursor;
@@ -14,13 +21,17 @@ public final class FrameWindow {
 
     /** Supply two fresh random tokens for each consecutive server tick. */
     public void issue(int tick,long firstToken,long repeatToken){
+        issue(tick,firstToken,repeatToken,0);
+    }
+    public void issue(int tick,long firstToken,long repeatToken,long nanos){
         if(firstToken==repeatToken || contains(firstToken) || contains(repeatToken))
             throw new IllegalArgumentException("Frame tokens must be distinct");
-        if(issued>0 && tick!=latest+1)issued=count=sequenceSize=0;
+        if(issued>0 && tick!=latest+1)issued=count=sequenceSize=measured=0;
         latest=tick;
         int i=tick & (WINDOW-1);
         first[i]=firstToken;
         repeat[i]=repeatToken;
+        issuedNanos[i]=nanos;
         if(issued<WINDOW)issued++;
     }
 
@@ -35,6 +46,10 @@ public final class FrameWindow {
     /** A repeat advances the observer by one step while retaining the same
      * marker. A subsequent first echo permanently closes the previous marker. */
     public boolean acknowledge(int now,long token){
+        return acknowledge(now,token,0);
+    }
+    public boolean acknowledge(int now,long token,long nanos){
+        timed=false;
         if(atReceipt>0 && now-lastReceipt<0)return false;
         if(now==lastReceipt && atReceipt>=2){
             // Short history still describes real positions. The number of
@@ -53,7 +68,20 @@ public final class FrameWindow {
             // Losing the reconstruction history must not reopen an old tick.
             int gap=atReceipt==0?1:tick-lastConfirmed;
             if(again ? count==0 || gap!=0 || repeated : gap<=0)return false;
-            if(gap>MAX_GAP || now-lastReceipt>MAX_GAP)count=sequenceSize=0;
+            if(gap>MAX_GAP || now-lastReceipt>MAX_GAP)count=sequenceSize=measured=0;
+            // Only unique server challenges measure time. Never use a
+            // repeat or the attack itself as another round trip.
+            if(!again){
+                long elapsed=nanos-issuedNanos[i];
+                if(issuedNanos[i]==0 || nanos==0 || elapsed<0 || elapsed>=200_000_000L)measured=0;
+                else{
+                    roundTrips[0]=roundTrips[1];
+                    roundTrips[1]=roundTrips[2];
+                    roundTrips[2]=elapsed;
+                    measured=Math.min(3,measured+1);
+                    timed=true;
+                }
+            }
             if(count==HISTORY){
                 count--;
                 System.arraycopy(ticks,1,ticks,0,count);
@@ -72,9 +100,35 @@ public final class FrameWindow {
 
     /** Return a chronological snapshot only while both clocks agree. */
     public int[] history(int now,double rttTicks){
+        return history(now,rttTicks,-1);
+    }
+
+    /** While the independent ping clock is warming up, three distinct fast
+     * marker round trips can establish local interpolation with zero network
+     * allowance. Only the newest first receipt can use this path. */
+    public double measuredDelay(int receipt){
+        if(!timed || measured<3 || count<3 || receipt!=lastReceipt || repeated ||
+                quota && receipt-quotaTick>=0 && receipt-quotaTick<3)return TrackedMotion.NO_MATCH;
+        long min=Math.min(roundTrips[0],Math.min(roundTrips[1],roundTrips[2]));
+        long max=Math.max(roundTrips[0],Math.max(roundTrips[1],roundTrips[2]));
+        if(min>=50_000_000L || max-min>40_000_000L)return TrackedMotion.NO_MATCH;
+        return 0;
+    }
+
+    /** A zero tick difference can hide nearly a full round trip. Only for
+     * the first receipt of the newest marker can the server's own monotonic
+     * measurement corroborate a fresher-than-estimated arrival. Never rescue
+     * an older marker or an unmeasured, repeated or excess reply. */
+    public int[] history(int now,double rttTicks,long sameTickNanos){
         if(count<3 || !Double.isFinite(rttTicks) || rttTicks<0 || rttTicks>3)return null;
         int age=now-ticks[count-1], since=now-lastReceipt;
-        if(since<0 || since>1 || age<0 || age>MAX_AGE || Math.abs(age-rttTicks)>1.25)return null;
+        if(since<0 || since>1 || age<0 || age>MAX_AGE)return null;
+        if(Math.abs(age-rttTicks)>1.25){
+            // Same 40 ms spread as RemoteTiming, within one 50 ms tick.
+            if(age!=0 || since!=0 || latest-now<0 || latest-now>1 || repeated || atReceipt!=1 ||
+                    (quota && quotaTick==now) || sameTickNanos<0 || sameTickNanos>=50_000_000L ||
+                    Math.abs(sameTickNanos-rttTicks*50_000_000L)>40_000_000L)return null;
+        }
         return java.util.Arrays.copyOf(ticks,count);
     }
 

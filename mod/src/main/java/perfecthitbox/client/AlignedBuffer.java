@@ -37,7 +37,7 @@ public final class AlignedBuffer implements MultiBufferSource,Runnable {
     private final VisualSession session;
     private final float partial,ox,oy,oz;
     private final double yaw;
-    private Pass pass;
+    private Deferred pass;
     private RenderType selected;
     private boolean closed;
     private double[] firstBody;
@@ -76,7 +76,7 @@ public final class AlignedBuffer implements MultiBufferSource,Runnable {
                 type.format()!=DefaultVertexFormat.NEW_ENTITY || kind==RenderPass.SKIP && !(repeat && session.dynamic()) ||
                 kind!=RenderPass.BODY && !repeat && !session.repeatedBody() && !session.dynamic())return original;
         selected=type;
-        pass=new Pass(original);
+        pass=new Deferred(original);
         if(material && !closed)pass.start(type);
         return pass.consumer();
     }
@@ -107,6 +107,7 @@ public final class AlignedBuffer implements MultiBufferSource,Runnable {
         pass=null;
         if(failed==null)return;
         failed.data=null;
+        failed.direct=null;
         var batch=failed.pending;
         failed.pending=null;
         if(batch!=null)batch.abort();
@@ -118,16 +119,9 @@ public final class AlignedBuffer implements MultiBufferSource,Runnable {
     private static final ThreadLocal<int[]> SPARE=new ThreadLocal<>();
     private static final int[] EMPTY=new int[0];
 
-    public interface Deferred {
-        void body(ModelPart root);
-        boolean placed(ModelPart part,PoseStack parent);
-        boolean pushed(ModelPart part,PoseStack stack);
-        PoseStack.Pose part(ModelPart part,PoseStack.Pose pose);
-        VertexConsumer stream();
-        boolean defer(ModelPart.Cube cube,Preload.Shape shape,PoseStack.Pose pose,int light,int overlay,int color);
-    }
-
-    private final class Pass implements VertexConsumer,Deferred {
+    // Every ModelPart and cube tests the sink, including ordinary vanilla
+    // draws. Match the exact final class instead of searching its interfaces.
+    public final class Deferred implements VertexConsumer {
         private VertexConsumer out;
         private static final int MAX_MATERIALS=16;
         private Material[] materials;
@@ -138,37 +132,40 @@ public final class AlignedBuffer implements MultiBufferSource,Runnable {
         private int[] data=EMPTY;
         private int count;
         private AlignedCubes pending;
+        private DirectPulse direct;
         private ModelPart root;
 
-        @Override public void body(ModelPart root){
+        public void body(ModelPart root){
             if(count==0 && data!=null && pending==null)this.root=root;
         }
 
-        @Override public boolean placed(ModelPart part,PoseStack parent){
-            return pending!=null && pending.fast && pending.placed(part,parent);
+        public boolean placed(ModelPart part,PoseStack parent){
+            return direct!=null && direct.placed(part,parent);
         }
 
-        @Override public boolean pushed(ModelPart part,PoseStack stack){
-            return pending!=null && pending.fast && pending.pushed(part,stack);
+        public boolean pushed(ModelPart part,PoseStack stack){
+            return direct!=null && direct.pushed(part,stack);
         }
 
-        @Override public PoseStack.Pose part(ModelPart part,PoseStack.Pose pose){
-            if(pending==null){
-                if(root==null || data!=EMPTY || session.repeatedBody() || session.dynamic() || part.isEmpty())return pose;
-                var batch=session.cubes();
-                if(!batch.begin())return pose;
-                pending=batch;
-                pending.root=root;
-                pending.fast=pending.direct(session,part,pose,yaw,partial,ox,oy,oz);
-            }
-            return pending.fast?pending.part(part,pose):pose;
+        public PoseStack.Pose part(ModelPart part,PoseStack.Pose pose){
+            if(pending==null)startBatch(part,pose);
+            return direct==null?pose:direct.part(part,pose);
         }
 
-        @Override public VertexConsumer stream(){
-            return pending!=null && pending.fast?out:this;
+        private void startBatch(ModelPart part,PoseStack.Pose pose){
+            if(root==null || data!=EMPTY || session.repeatedBody() || session.dynamic() || part.isEmpty())return;
+            var batch=session.cubes();
+            if(!batch.begin())return;
+            pending=batch;
+            batch.root=root;
+            direct=batch.direct(session,part,pose,yaw,partial,ox,oy,oz);
         }
 
-        @Override public boolean defer(ModelPart.Cube cube,Preload.Shape shape,PoseStack.Pose pose,int light,int overlay,int color){
+        public VertexConsumer stream(){
+            return direct==null?this:out;
+        }
+
+        public boolean defer(ModelPart.Cube cube,Preload.Shape shape,PoseStack.Pose pose,int light,int overlay,int color){
             if(data==null || count!=0 || session.repeatedBody() || session.dynamic())return false;
             if(pending==null){
                 var batch=session.cubes();
@@ -176,12 +173,12 @@ public final class AlignedBuffer implements MultiBufferSource,Runnable {
                 pending=batch;
                 pending.root=root;
             }
-            if(!pending.fast && pending.add(cube,shape,pose,light,overlay,color))return true;
+            if(direct==null && pending.add(cube,shape,pose,light,overlay,color))return true;
             flush(false);
             return false;
         }
 
-        Pass(VertexConsumer out){
+        private Deferred(VertexConsumer out){
             this.out=out;
         }
 
@@ -200,14 +197,14 @@ public final class AlignedBuffer implements MultiBufferSource,Runnable {
             private VertexConsumer target(){
                 if(data!=null){
                     var last=materials[materialCount-1];
-                    if(this==last.owner)return Pass.this;
+                    if(this==last.owner)return Deferred.this;
                     // Some renderers request A / B / A, then resume writing
                     // to the original A sink. Assembler orders vertices by
                     // sink creation, so the continuation belongs to A1.
                     if(last.start==count && type==last.type && owner==this){
                         last.owner=this;
                         resumed=true;
-                        return Pass.this;
+                        return Deferred.this;
                     }
                 }
                 // Out-of-order writes cancel registration. Replay intact data
@@ -460,17 +457,21 @@ public final class AlignedBuffer implements MultiBufferSource,Runnable {
 
         private void flush(boolean align){
             if(data==null)return;
+            // Cube batches and buffered vertices are mutually exclusive.
+            // Detach before replay so a reentrant write goes straight out.
+            if(pending!=null){
+                var batch=pending;
+                pending=null;
+                direct=null;
+                data=null;
+                batch.finish(out,align?session:null,ox,oy,oz,yaw,partial);
+                return;
+            }
             float[] result=null;
             orderMaterials();
             if(align)try{result=adjusted();}
             catch(RuntimeException | LinkageError unsupported){/* Restore unmodified positions. */}
             try{
-                if(pending!=null){
-                    var batch=pending;
-                    pending=null;
-                    batch.finish(out,align?session:null,ox,oy,oz,yaw,partial);
-                    return;
-                }
                 int next=1;
                 for(int j=0;j<=count;j++){
                     // Preserve empty segments as well as A/B/A switches.

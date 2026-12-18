@@ -137,11 +137,22 @@ public class SyncedServer extends SyncGrid {
         e.getServer().managedBlock(()->System.nanoTime()>=last);
     }
 
-    // Lab fixture only. Transfer item components, never the source entity or its state.
+    // Lab fixture only. Apply selected gear and, for restart comparisons, the explicit age class.
     private static void equipment(ServerLevel level)throws Exception{
         Path request=dir.resolve("equipment"+stage);
         if(!Files.exists(request))return;
         if(!"COMMAND".equals(row.get("finalize")))throw new IllegalStateException("Equipment requires successful spawn finalization");
+        Path age=dir.resolve("baby"+stage);
+        if(Files.isRegularFile(age)){
+            boolean baby=switch(Files.readString(age)){
+                case "0" -> false;
+                case "1" -> true;
+                default -> throw new IllegalArgumentException("Invalid age class");
+            };
+            if(actor.isBaby()!=baby)actor.setBaby(baby);
+            if(actor.isBaby()!=baby)throw new IllegalStateException("Age class changed");
+            row.put("replayedBaby",baby);
+        }
         var source=TagParser.parseTag(Files.readString(request));
         var gear=new EnumMap<EquipmentSlot,ItemStack>(EquipmentSlot.class);
         slots(level,source,gear,"HandItems",EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND);

@@ -23,7 +23,7 @@ public final class FrameSync {
     private static final SecureRandom RANDOM=new SecureRandom();
     private static final Map<ServerPlayer,FrameSync> SESSIONS=new WeakHashMap<>();
     private final FrameWindow window=new FrameWindow();
-    private long acknowledged,receivedNanos,armedNanos;
+    private long acknowledged,receivedNanos,armedNanos,issuedNanos,sameTickNanos=-1;
     private int armedAt,receivedAt;
     private int issuedAt=Integer.MIN_VALUE;
     private boolean armed,ready;
@@ -84,7 +84,8 @@ public final class FrameSync {
         if(sync.issuedAt==now)return;
         sync.issuedAt=now;
         long first=RANDOM.nextLong(),repeat=RANDOM.nextLong();
-        sync.window.issue(now,first,repeat);
+        sync.issuedNanos=System.nanoTime();
+        sync.window.issue(now,first,repeat,sync.issuedNanos);
         PacketDistributor.sendToPlayer(p,new Marker(first,repeat));
     }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event){
@@ -102,11 +103,15 @@ public final class FrameSync {
             armedAt=now;
             ready=false;
         }else{
-            ready=window.acknowledge(now,msg.value());
+            long arrival=System.nanoTime();
+            ready=window.acknowledge(now,msg.value(),arrival);
             if(ready){
                 acknowledged=msg.value();
-                receivedNanos=System.nanoTime();
+                receivedNanos=arrival;
                 receivedAt=now;
+                // Capture before the following issue replaces the timestamp.
+                // FrameWindow independently checks the echoed marker's tick.
+                sameTickNanos=issuedAt==now?receivedNanos-issuedNanos:-1;
             }
         }
     }
@@ -120,6 +125,12 @@ public final class FrameSync {
         var sync=SESSIONS.get(p);
         return sync==null?fallback:sync.receivedAt;
     }
+    static double measuredDelay(ServerPlayer p){
+        var sync=SESSIONS.get(p);
+        if(sync==null || !sync.armed || !RemoteTimingServer.eligible(p) || p.connection.latency()>=200)
+            return TrackedMotion.NO_MATCH;
+        return sync.window.measuredDelay(sync.receivedAt);
+    }
     static int[] consume(ServerPlayer p,double delay){
         FrameSync sync=SESSIONS.get(p);
         if(sync==null || !sync.armed)return null;
@@ -130,7 +141,8 @@ public final class FrameSync {
                 received-sync.receivedNanos,received-sync.armedNanos))return null;
         // Check the RTT at receipt, separately from client input scheduling.
         // Only the most recent receipt can arm one proposal.
-        int[] frames=sync.window.history(sync.receivedAt,delay);
+        int[] frames=sync.window.history(sync.receivedAt,delay,
+            now-sync.receivedAt<=1?sync.sameTickNanos:-1);
         if(frames==null)return null;
         int age=now-frames[frames.length-1];
         return age<=5 && age<=Math.ceil(delay)+2?frames:null;

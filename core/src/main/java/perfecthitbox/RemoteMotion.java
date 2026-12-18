@@ -16,6 +16,22 @@ public final class RemoteMotion {
     private float yaw,pitch;
 
     public void reset(){count=smooth=0;}
+
+    /** Request an intermediate vanilla update only when the unsent distance
+     * exceeds one smooth step. Leave discontinuities to the vanilla tracker.
+     * A shared broadcast must not switch cadence for a mixed audience. */
+    public static boolean catchUp(int interval,int observers,int synced,double distanceSquared){
+        return interval>1 && interval<=4 && observers>0 && synced==observers &&
+            distanceSquared>.25*.25 && distanceSquared<=.70*.70;
+    }
+
+    /** A recent fast crossing can put the live body on a ray that was
+     * empty in the interpolated view. This is a veto, never a hit test. */
+    public boolean rapid(int now){
+        if(count<4 || now-last<0 || now-last>1)return false;
+        int i=((last-3)&7)*3;
+        return far(ax-physical[i],ay-physical[i+1],az-physical[i+2],.25);
+    }
     private static boolean far(double x,double y,double z,double max){
         return !(x*x+y*y+z*z<=max*max);
     }

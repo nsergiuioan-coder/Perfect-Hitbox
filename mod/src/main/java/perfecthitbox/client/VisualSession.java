@@ -61,7 +61,9 @@ public final class VisualSession {
             }
             cachedAge=elapsed;cachedHead=head;cachedPitch=pitch;
         }
-        if(!pulse.active())return target;
+        // A pulse must train against the same geometry that it will follow
+        // on its first active frame. Other alignment paths use the base pose.
+        if(profile.dynamics()!=null)return target;
         if(cachedAge<MotionCurves.TICKS && Math.abs(cachedHead)<=2 && Math.abs(cachedPitch)<=2 &&
             !transitions.isEmpty() && Transitions.state(mob)==state){
             if(liveAge!=cachedAge){
@@ -130,7 +132,14 @@ public final class VisualSession {
                 || mob.level()!=Minecraft.getInstance().level || mob.level().getEntity(mob.getId())!=mob)return null;
         Integer selector=selectors.get(mob.getType());
         if(selector!=null && ModelScale.flag(mob,selector))return null;
-        var session=sessions.computeIfAbsent(mob,key->new VisualSession(key,profile));
+        var session=sessions.get(mob);
+        // Entity.equals compares only the numeric id. Replace the weak key
+        // too when an id is recycled, so calibration follows this instance.
+        if(session==null || session.owner.get()!=mob){
+            if(session!=null)sessions.remove(mob);
+            session=new VisualSession(mob,profile);
+            sessions.put(mob,session);
+        }
         return (session.tried && session.alignment==null && (!profile.moving() || !session.pulse.active() && !session.pulse.needsSample(Math.max(0,mob.tickCount-1)))) || session.width!=mob.getBbWidth()
                 || session.height!=mob.getBbHeight()?null:session;
     }
@@ -150,8 +159,9 @@ public final class VisualSession {
             alignment=profile.align(local,width,height,head,pitch,elapsed);
         }
         if(profile.moving() && (pulse.needsSample(elapsed) || pulse.active())){
-            if(!pulse.active())pulse.observe(local,reference(mob,head,pitch,elapsed),elapsed);
-            if(pulse.active())return pulse.frame(local,reference(mob,head,pitch,elapsed));
+            Surface expected=reference(mob,head,pitch,elapsed);
+            if(!pulse.active())pulse.observe(local,expected,elapsed,expected!=null && expected==liveTarget);
+            if(pulse.active())return pulse.frame(local,expected);
             if(pulse.done())target=null;
         }
         return alignment==null?null:alignment.frame(local);

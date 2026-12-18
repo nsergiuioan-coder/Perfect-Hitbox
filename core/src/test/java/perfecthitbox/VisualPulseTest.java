@@ -43,6 +43,19 @@ class VisualPulseTest {
         assertEquals(n,f.transform(12).normal(n));
     }
 
+    @Test void changingReferenceCannotEnrollPartsButConsistentRecordedMotionCan(){
+        var detector=new VisualPulse();
+        var body=draw(0,true);
+        detector.observe(body,body,1,false);
+        detector.observe(body,draw(.18,true),2,true);
+        detector.observe(body,body,3,true);
+        assertFalse(detector.active());
+        detector.observe(body,draw(.18,true),4,true);
+        assertTrue(detector.active());
+        var aligned=detector.frame(body,draw(.18,true));
+        assertArrayEquals(draw(.18,true).xyz(),aligned.apply(body).xyz(),1e-10);
+    }
+
     @Test void rejectsDriftMissingTicksAndDistortion(){
         assertFalse(train(false).active());
         var drift=new VisualPulse();

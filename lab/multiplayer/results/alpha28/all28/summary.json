@@ -1,0 +1,12 @@
+{
+  "requested": 320,
+  "complete": 320,
+  "rays": 232320,
+  "tp": 126320,
+  "tn": 104251,
+  "fp": 37,
+  "fn": 1712,
+  "percent": 99.2471590909091,
+  "matchedSizes": 311,
+  "above99": 313
+}

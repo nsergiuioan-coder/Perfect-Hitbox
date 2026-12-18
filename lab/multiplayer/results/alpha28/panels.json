@@ -1,0 +1,73 @@
+{
+  "sha256": "2a779f64e2f957a699c8d1c2db5441acea4485e727a3deec8737cbb2c4482bb9",
+  "cache": {
+    "before": {
+      "measured": 30,
+      "excluded": 0,
+      "rays": 21780,
+      "errors": 42,
+      "above99": 30,
+      "originalAbove99": 25
+    },
+    "after": {
+      "measured": 30,
+      "excluded": 0,
+      "rays": 21780,
+      "errors": 22,
+      "above99": 30,
+      "originalAbove99": 25
+    },
+    "restored": 320,
+    "imported": 12
+  },
+  "guard": {
+    "mode": "live",
+    "cases": 9,
+    "attempts": 9,
+    "unwitnessed": [],
+    "witnessed_failures": [],
+    "unexpected_hits": [],
+    "passed": 9
+  },
+  "interruptedClock": {
+    "0": {
+      "moving": {
+        "sent": 37,
+        "accepted": 37,
+        "probes": 64,
+        "rate": 1.0,
+        "meetsTarget": true
+      },
+      "gap": {
+        "sent": 28,
+        "accepted": 0,
+        "probes": 64,
+        "rate": 0.0,
+        "meetsTarget": true
+      },
+      "static": {
+        "sent": 16,
+        "accepted": 16,
+        "probes": 16,
+        "rate": 1.0,
+        "meetsTarget": true
+      }
+    }
+  },
+  "grid": {
+    "measured": 307,
+    "excluded": 13,
+    "rays": 222882,
+    "errors": 70,
+    "above99": 307,
+    "originalAbove99": 304
+  },
+  "isolated": {
+    "measured": 7,
+    "excluded": 0,
+    "rays": 5082,
+    "errors": 10,
+    "above99": 7,
+    "originalAbove99": 7
+  }
+}

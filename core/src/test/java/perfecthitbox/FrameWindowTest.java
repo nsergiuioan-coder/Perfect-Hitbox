@@ -9,6 +9,39 @@ class FrameWindowTest {
     private void issue(int tick){
         window.issue(tick,2L*tick,2L*tick+1);
     }
+    @Test void threeDistinctFastEchoesAllowOnlyZeroDelayDuringClockWarmup(){
+        for(int tick=1;tick<=3;tick++){
+            long sent=tick*50_000_000L;
+            window.issue(tick,2L*tick,2L*tick+1,sent);
+            assertTrue(window.acknowledge(tick,2L*tick,sent+20_000_000L));
+            if(tick<3)assertEquals(TrackedMotion.NO_MATCH,window.measuredDelay(tick));
+        }
+        assertEquals(0,window.measuredDelay(3));
+        assertEquals(TrackedMotion.NO_MATCH,window.measuredDelay(4));
+        assertTrue(window.acknowledge(4,7,210_000_000L));
+        assertEquals(TrackedMotion.NO_MATCH,window.measuredDelay(4));
+        assertFalse(window.acknowledge(4,7,210_000_001L));
+        assertEquals(TrackedMotion.NO_MATCH,window.measuredDelay(4));
+    }
+
+    @Test void slowStaleAndInconsistentRepliesDoNotReplaceThePingClock(){
+        for(int ms:new int[]{50,151,200}){
+            var w=new FrameWindow();
+            for(int i=1;i<=3;i++){
+                long sent=50_000_000L*i;
+                w.issue(i,2L*i,2L*i+1,sent);
+                assertTrue(w.acknowledge(i+ms/50,i*2L,sent+ms*1_000_000L));
+            }
+            assertEquals(TrackedMotion.NO_MATCH,w.measuredDelay(3+ms/50));
+        }
+        for(int i=1;i<=3;i++){
+            long sent=50_000_000L*i;
+            window.issue(i,2L*i,2L*i+1,sent);
+            assertTrue(window.acknowledge(i,2L*i,sent+(i==3?48:5)*1_000_000L));
+        }
+        assertEquals(TrackedMotion.NO_MATCH,window.measuredDelay(3));
+    }
+
     @Test void visibleAgeOnlyRefinesOneTickWithinKnownHistory(){
         for(int i=1;i<=70;i++){
             issue(i);
@@ -97,6 +130,7 @@ class FrameWindowTest {
         }
         assertArrayEquals(new int[]{1,2,3,4},window.history(8,3));
         assertNull(window.history(8,2.74));
+        assertNull(window.history(8,2.74,32_000_000L));
         assertNotNull(window.history(8,2.75));
         assertNull(window.history(9,3));
         assertNull(window.history(7,3));
@@ -116,6 +150,47 @@ class FrameWindowTest {
         for(int tick=4;tick<=7;tick++)issue(tick);
         assertTrue(window.acknowledge(7,8));
         assertNull(window.history(7,3));
+    }
+
+    @Test void serverMeasuredRoundTripCanCorroborateAFreshFirstEcho(){
+        for(int tick=1;tick<=3;tick++){
+            issue(tick);
+            assertTrue(window.acknowledge(tick,2L*tick));
+        }
+        assertNull(window.history(3,1.26));
+        assertArrayEquals(new int[]{1,2,3},window.history(3,1.258818,32_000_000L));
+        assertArrayEquals(new int[]{1,2,3},window.history(3,1.26,32_000_000L));
+        assertNotNull(window.history(3,1.26,23_000_000L));
+        for(long nanos:new long[]{-1,0,22_999_999L,50_000_000L,Long.MAX_VALUE})
+            assertNull(window.history(3,1.26,nanos));
+        assertNull(window.history(3,Double.NaN,32_000_000L));
+        // The next issue need not invalidate a split arm and attack.
+        issue(4);
+        assertNotNull(window.history(3,1.26,32_000_000L));
+        issue(5);
+        assertNull(window.history(3,1.26,32_000_000L));
+    }
+
+    @Test void measuredDurationCannotReviveRepeatQuotaOrStaleHistory(){
+        for(int tick=1;tick<=3;tick++){
+            issue(tick);
+            assertTrue(window.acknowledge(tick,2L*tick));
+        }
+        assertTrue(window.acknowledge(3,7));
+        assertNull(window.history(3,1.26,32_000_000L));
+        assertFalse(window.acknowledge(3,6));
+        assertNull(window.history(3,1.26,32_000_000L));
+        issue(4);
+        issue(5);
+        assertTrue(window.acknowledge(5,8));
+        assertTrue(window.acknowledge(5,10));
+        assertNull(window.history(5,1.26,32_000_000L));
+        assertFalse(window.acknowledge(5,11));
+        assertNull(window.history(5,1.26,32_000_000L));
+        issue(6);
+        issue(7);
+        assertTrue(window.acknowledge(7,12));
+        assertNull(window.history(7,2.26,32_000_000L));
     }
 
     @Test void jumpsAndMissingIssuesRequireFreshEvidence(){
@@ -157,7 +232,7 @@ class FrameWindowTest {
         assertTrue(window.acknowledge(1,Long.MAX_VALUE));
     }
 
-    @Test void longRunsKeepOnlyTwelveEchoesAndReturnIndependentArrays(){
+    @Test void longRunsKeepOnlyEighteenEchoesAndReturnIndependentArrays(){
         for(int tick=1;tick<=40;tick++){
             issue(tick);
             assertTrue(window.acknowledge(tick,2L*tick));
@@ -165,8 +240,8 @@ class FrameWindowTest {
         }
         assertFalse(window.acknowledge(40,48));
         int[] values=window.history(40,0);
-        assertArrayEquals(new int[]{30,31,32,33,34,35,36,36,37,38,39,40},values);
+        assertArrayEquals(new int[]{24,25,26,27,28,29,30,31,32,33,34,35,36,36,37,38,39,40},values);
         values[0]=0;
-        assertEquals(30,window.history(40,0)[0]);
+        assertEquals(24,window.history(40,0)[0]);
     }
 }

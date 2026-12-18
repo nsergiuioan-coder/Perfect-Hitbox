@@ -34,6 +34,7 @@ public final class VisualSync {
         reg.playToClient(Reference.TYPE,codec,(msg,ctx)->perfecthitbox.client.VisualSession.receive(msg,ctx.player()));
     }
     static void clear(){references.clear();sent.clear();}
+    static boolean available(ResourceLocation id){return ENABLED && references.containsKey(id);}
     static void installed(ResourceLocation id,PoseBundle bundle,byte[] data){
         if(!ENABLED)return;
         references.remove(id);

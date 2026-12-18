@@ -115,6 +115,23 @@ public final class PoseProfile {
         return doubled && corners==indices.length/2?2:0;
     }
 
+    private static final int INSTANCE_DELTA=12;
+
+    /** A small appendage can vary visibly even when the average over the
+     * whole mesh is below one quantization unit. Request the existing full
+     * probe sequence before deciding whether the variation is ID-driven. */
+    public static boolean needsInstanceProbes(short[] first,short[] next){
+        if(first==null || next==null || first.length!=next.length || first.length==0 ||
+                first.length%9!=0 || first.length>MAX_FACES*9)return false;
+        int total=0;
+        for(int i=0;i<first.length;i++){
+            int delta=Math.abs(first[i]-next[i]);
+            if(delta>INSTANCE_DELTA)return true;
+            total+=delta;
+        }
+        return total>first.length;
+    }
+
     // Independently spawned instances at the same age and angles. A bit
     // describes an ordered triangle corner, never a texture or a bone ID.
     public static byte[] markUnstable(byte[] data,short[][] probes)throws IOException{
@@ -127,7 +144,7 @@ public final class PoseProfile {
         short[] first=probes[0];
         for(short[] probe:probes){
             if(probe==null || probe.length!=3*n)return data;
-            for(int i=0;i<probe.length;i++)if(Math.abs(probe[i]-first[i])>12)bits.set(i/3);
+            for(int i=0;i<probe.length;i++)if(Math.abs(probe[i]-first[i])>INSTANCE_DELTA)bits.set(i/3);
         }
         byte[] mask=bits.toByteArray();
         if(mask.length==0 || bits.cardinality()>(profile.moving()?n/2:n*3/5) || data.length+6+mask.length>MAX_BYTES)return data;

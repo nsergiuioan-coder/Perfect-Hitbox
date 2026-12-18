@@ -1,10 +1,10 @@
-# Perfect Hitbox 0.6.0-alpha.27
+# Perfect Hitbox 0.6.0-alpha.28
 
 **Build sperimentale.** Minecraft Java 1.21.1, NeoForge 21.1.268 e Java 21.
 
-[Scarica il JAR](artifacts/0.6.0-alpha.27/perfecthitbox-0.6.0-alpha.27.jar) · [SHA-256](artifacts/0.6.0-alpha.27/SHA256.txt) · [Risultati e limiti](docs/alpha27.md)
+[Scarica il JAR](artifacts/0.6.0-alpha.28/perfecthitbox-0.6.0-alpha.28.jar) · [SHA-256](artifacts/0.6.0-alpha.28/SHA256.txt) · [Risultati e limiti](docs/alpha28.md)
 
-La [sincronizzazione visiva sperimentale](docs/alpha27.md) è facoltativa e richiede il consenso di entrambe le installazioni. Le prove mostrano ancora errori negli attacchi in movimento e un costo in FPS superiore al 5%.
+La [sincronizzazione visiva](docs/alpha28.md) è facoltativa e richiede l'attivazione sui due lati. Fino a 150 ms di ritardo aggiunto il server ha accettato 176 colpi in movimento su 179 e zero su 142 nel vuoto. Il calo medio di FPS è stato del 13,35% con 32 Guardian e del 7,82% con 100. I limiti rimangono il movimento a 60 ms, le prestazioni e la gestione delle latenze elevate.
 
 ## Multiplayer su server dedicato
 

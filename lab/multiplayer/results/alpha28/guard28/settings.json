@@ -1,0 +1,18 @@
+{
+  "mode": "live",
+  "sha256": "2a779f64e2f957a699c8d1c2db5441acea4485e727a3deec8737cbb2c4482bb9",
+  "generation": "poses-v15",
+  "hold_ticks": 0,
+  "hold_echo": false,
+  "override_listener_ms": -1,
+  "transport": "loopback TCP",
+  "visual_sync": true,
+  "server": "NeoForge GameTestServer",
+  "client": "NeoForge client",
+  "profiles": 320,
+  "sources": {
+    "GuardRemoteServer.java": "371aabf53cef3ee97c01e1f47828e1756f9b7fd0dd8d166fa86f7bea34aa530e",
+    "GuardRemoteClient.java": "c1802b279e4e011c1b2f1f1517d769ee1242a5c6379d945da89ba3373e7f58ad",
+    "GuardRemoteProbe.java": "34748d5b9601812c6b870a176833bb016665c1553cd1e8e7ce0a86a23c876993"
+  }
+}

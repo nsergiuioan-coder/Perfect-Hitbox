@@ -13,7 +13,7 @@ public final class VisualPulse {
     private double[] previous,before;
     private int[][] parts;
     private byte[] slots;
-    private boolean disabled;
+    private boolean disabled,transition;
     private int corners;
 
     public boolean active(){return slots!=null;}
@@ -66,6 +66,12 @@ public final class VisualPulse {
     }
 
     public void observe(Surface current,Surface reference,int tick){
+        observe(current,reference,tick,false);
+    }
+
+    /** A change of reference is not an animation impulse. Keep the bounded
+     * sampling budget, but start a new three-draw comparison. */
+    public void observe(Surface current,Surface reference,int tick,boolean usingTransition){
         if(done() || tick==age)return;
         if(tick<0 || !compatible(current,reference)){stop();return;}
         if(parts==null){
@@ -79,7 +85,8 @@ public final class VisualPulse {
             tolerance=Math.clamp(radius*.003,.001,.012);
             limit=Math.min(1,radius*.45);
         }
-        if(age+1!=tick)before=previous=null;
+        if(age+1!=tick || transition!=usingTransition)before=previous=null;
+        transition=usingTransition;
         age=tick;
         double[] next=new double[parts.length*3];
         for(int i=0;i<parts.length;i++){

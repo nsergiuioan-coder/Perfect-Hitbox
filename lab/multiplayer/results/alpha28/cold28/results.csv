@@ -1,0 +1,13 @@
+case,rtt,reach,kind,mode,sent,accepted,misses,probes,rttEstimate,delayTicks
+0,0,3,minecraft:guardian,moving,10,10,0,16,-1.0,-2.147483648E9
+1,0,3,minecraft:guardian,gap,7,0,7,16,-1.0,-2.147483648E9
+2,0,3,minecraft:guardian,static,4,4,0,4,-1.0,-2.147483648E9
+3,0,12,minecraft:guardian,moving,9,9,0,16,-1.0,-2.147483648E9
+4,0,12,minecraft:guardian,gap,7,0,7,16,-1.0,-2.147483648E9
+5,0,12,minecraft:guardian,static,4,4,0,4,-1.0,-2.147483648E9
+6,0,16,minecraft:guardian,moving,9,9,0,16,-1.0,-2.147483648E9
+7,0,16,minecraft:guardian,gap,7,0,7,16,-1.0,-2.147483648E9
+8,0,16,minecraft:guardian,static,4,4,0,4,-1.0,-2.147483648E9
+9,0,20,minecraft:guardian,moving,9,9,0,16,-1.0,-2.147483648E9
+10,0,20,minecraft:guardian,gap,7,0,7,16,-1.0,-2.147483648E9
+11,0,20,minecraft:guardian,static,4,4,0,4,-1.0,-2.147483648E9

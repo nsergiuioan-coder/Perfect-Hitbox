@@ -223,7 +223,14 @@ public final class GuardRemoteServer {
         boolean atReceipt=true;
         try { receipt=(int)field(sync,"receivedAt"); }
         catch (NoSuchFieldException alpha2) { atReceipt=false; }
-        int[] history=(int[])window.getClass().getMethod("history",int.class,double.class).invoke(window,receipt,delay);
+        int[] history;
+        try {
+            long nanos=now-receipt<=1?(long)field(sync,"sameTickNanos"):-1;
+            history=(int[])window.getClass().getMethod("history",int.class,double.class,long.class)
+                    .invoke(window,receipt,delay,nanos);
+        } catch (NoSuchFieldException | NoSuchMethodException earlierVersion) {
+            history=(int[])window.getClass().getMethod("history",int.class,double.class).invoke(window,receipt,delay);
+        }
         if (atReceipt && history!=null) {
             int age=now-history[history.length-1];
             if (age>5 || age>Math.ceil(delay)+2) history=null;

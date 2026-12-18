@@ -1,0 +1,26 @@
+{
+  "requested": 2,
+  "evaluated": 2,
+  "pass99": 2,
+  "rays": 1452,
+  "fp": 0,
+  "fn": 0,
+  "agreement": 100.0,
+  "excluded": {},
+  "types": 2,
+  "everySamplePasses": 2,
+  "samples": {
+    "minecraft:zombie_villager": [
+      {
+        "index": 5,
+        "errors": 0
+      }
+    ],
+    "minecraft:silverfish": [
+      {
+        "index": 6,
+        "errors": 0
+      }
+    ]
+  }
+}

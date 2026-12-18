@@ -1,0 +1,828 @@
+{
+  "generated": {
+    "2857bc26-82f2-3a43-a244-25eca59fcad6.ph": "92a8ff2b37d51441a0f2fc5a1c4ff2642d21f8927c314d6fded1efd471ab5d5a",
+    "41bdb573-07dc-3ee3-9a79-fbc1d791d29f.ph": "9f333d5e5a394df2426822d2a3c671baec5113b59176f020c856d194baa71b34",
+    "42cda84a-0208-3aa3-8bf7-2cb4310679ab.ph": "f00ca895f293c064a3d771444235cd42a6823fd3607b911a18ef7532ae1e6e44",
+    "6083cbbf-9084-3376-a0ea-d88740789244.ph": "19c2fffee9478a57b787f92c5d00b124267ba4489b2843065a2034c78032e6e3",
+    "65591199-99c0-3227-bc05-176369a00161.ph": "b5a296b311cf3a615c813ab5a055a444a3f2ab964839dfbee27b54a7d64311d1",
+    "7083f6dd-40bd-31a2-b409-9b91e5edf0ee.ph": "95d5b7f5df75935ba3ae6d818ed47d98cfc3ab876cb591962e6593e9e1d831fe",
+    "7138da0f-e8c6-3314-b334-39de1ef19760.ph": "6574536a1538b7d80619e192b50d79bcd5c591fb7ee2432542f273ae2e6debd1",
+    "88177364-f147-3a9c-9719-b3610587d61e.ph": "c19aca24a9b0fac351058fa71e7add3b2753eb3387be4dc21c83be2bb65637bb",
+    "930cf19f-f65a-3484-96ef-be85cf376f2a.ph": "53046698cda1f89a9fcd5850bd942f0b1f3bf386ac6e6149b39dfe95d7879d85",
+    "ba3c73e6-f92e-3543-bcb2-98af6bb5b17a.ph": "3ed4dd488eb8ed54eff62b677c78b28dc715ab1d5b4fede8ce85c8692b6c5cd2",
+    "baee8f28-0091-3dc9-b59a-fab23fad928b.ph": "67412bce55e4ade0e046db4e456b7ddc2b8bab21b6c1e3812546d6b9be323504",
+    "be060bba-62db-3556-a40c-ef150351c41e.ph": "52fe6c3d62d307d57480807f69ddb795832271ea9a99067ad54387df649d3938"
+  },
+  "cases": [
+    {
+      "id": "minecraft:pillager",
+      "fresh": {
+        "sha256": "1d5f07c04ee9be6a1b78be7bd1559995567449907664caa22af37bba2c7eb4cf",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -1396874245039500826,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "456143181869681dfa1004a7587756ba8a052b9c4b2302f1e6ab5b152648efe1",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -1396874245039500826,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "0927f7597047add76b8f7086bdc1eb5ee46e1d10e5ec46d4ddc89032ecbca31a",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -1396874245039500826,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "enderzoology:fallen_knight",
+      "fresh": {
+        "sha256": "1f18faf9097f3395dd70c9e63985d4b32197c791da99e1605457a0dca3bc8883",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -5983632823629521464,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "3c3eaca72dee4c31fb83c5cb7dd333bd3541b25d7dc3f9962d6c0659d00ae1de",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -5983632823629521464,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "ad603b66c4ec207b7ea7715eba2dc7eeee3e625ec8d9967cdf485c78e6ca06fd",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -5983632823629521464,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "enderzoology:fallen_knight",
+      "fresh": {
+        "sha256": "3ffa2bfb00ed20b94378146afe7f75aaf5691be81e4c169020712743177ca0c7",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -960079474205397731,
+        "passenger": true,
+        "vehicle": "enderzoology:fallen_mount"
+      },
+      "initial": {
+        "sha256": "3258c3505b99a5e635efad08cb5397896b3b63dfd14998e445f46f6845a24d26",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -960079474205397731,
+        "passenger": true,
+        "vehicle": "enderzoology:fallen_mount"
+      },
+      "matched": {
+        "sha256": "5a313100d3b75b6cb3abac499e0b99d25229e9858cbb7e0318acf5fa022c6a97",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -960079474205397731,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "minecraft:pillager",
+      "fresh": {
+        "sha256": "3b4983d72c1c3b9ec20be16c7173c19e7d620fed8f023781f00ad6afe7e29b95",
+        "baby": false,
+        "leftHanded": true,
+        "equipmentKey": -7181893549978931244,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "addafc53a1997554f213763474cf99fca2e7892cf558815341c7725bcac6ac88",
+        "baby": false,
+        "leftHanded": true,
+        "equipmentKey": -7181893549978931244,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "ff83338a6577b6b92249a6e1009701062fb2c3b94710b55207a7da9df6f7b24f",
+        "baby": false,
+        "leftHanded": true,
+        "equipmentKey": -7181893549978931244,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "enderzoology:fallen_knight",
+      "fresh": {
+        "sha256": "a9cf1f0f8471e90b7ffce9ec68484aa80000abcd8bd47b523b99f677cca5185e",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 1446477707001329505,
+        "passenger": true,
+        "vehicle": "enderzoology:fallen_mount"
+      },
+      "initial": {
+        "sha256": "5d16f71ee0f545204a2fe3c41e85765d045b24babd86a883e455bd20aa00490d",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 1446477707001329505,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "5af0cdf4aa4b5a9e0ad3af3c610f249082dc658b1620faf8e30e4e83e916fcda",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 1446477707001329505,
+        "passenger": true,
+        "vehicle": "enderzoology:fallen_mount"
+      }
+    },
+    {
+      "id": "minecraft:pillager",
+      "fresh": {
+        "sha256": "90bf55503e9dab3be4fd6cf90ae4988dd1e9d8b81a2425807ea0d4cd0acb500f",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -1396874245039500826,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "6381842c415161e1e8e40d852a63fedddaa4647566fef3e4720fe3e1a46275ff",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -1396874245039500826,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "47bf711397186f62fef157b78e54c7d8c62e93c0008b8bb15bf30dd0f2c72900",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -1396874245039500826,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "enderzoology:fallen_knight",
+      "fresh": {
+        "sha256": "3a22eae896224677165db75e63c977cdcfea0ab2fe8ac6507258f29ce199f613",
+        "baby": false,
+        "leftHanded": true,
+        "equipmentKey": -4432452683134276163,
+        "passenger": true,
+        "vehicle": "enderzoology:fallen_mount"
+      },
+      "initial": {
+        "sha256": "04969a8d747de3bb70b45cb9849f4d8251b2c76173141352532127585010f97f",
+        "baby": false,
+        "leftHanded": true,
+        "equipmentKey": -4432452683134276163,
+        "passenger": true,
+        "vehicle": "enderzoology:fallen_mount"
+      },
+      "matched": {
+        "sha256": "596744a2e2a1f86a4a58d420d68098c2750523676e598c6131f80baa7268cb70",
+        "baby": false,
+        "leftHanded": true,
+        "equipmentKey": -4432452683134276163,
+        "passenger": true,
+        "vehicle": "enderzoology:fallen_mount"
+      }
+    },
+    {
+      "id": "minecraft:pillager",
+      "fresh": {
+        "sha256": "41bdd44ff7bc9000fbbb5ea445f89cbf76e317070940141ef7a33fe2cd7dcbcb",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "36edcab3b089d7b5d54c7e5a7203a187cf8f449e6f20752082eefbc1f7ba0ae5",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "4fcb46eeaa26972b20248f43f85398f53025af8fa31a84521ce798fceb8adb43",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "enderzoology:fallen_knight",
+      "fresh": {
+        "sha256": "27de14d1caf88c623011ef3a417cfd9dd7d10433be77bf04e8729c534da68b21",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 6205828700666406317,
+        "passenger": true,
+        "vehicle": "enderzoology:fallen_mount"
+      },
+      "initial": {
+        "sha256": "23522cf2b5eb8bb0b051ed5a78508e9c621cd7f8272c81a8eec26a138d1e80b3",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 6205828700666406317,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "63f9942a5bd5629c7eed1d25ccfb31a22a14b7b4c127f76d41ada94aebeafe4c",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 6205828700666406317,
+        "passenger": true,
+        "vehicle": "enderzoology:fallen_mount"
+      }
+    },
+    {
+      "id": "minecraft:pillager",
+      "fresh": {
+        "sha256": "ad139967ff89d631921c5ace4abc72fa477c08f72e055cd7ecbcddb29518f73d",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "87adb13bbdb91f5d1867170848bee2c3ccc720b07bdc0c80b53b2b0744f06c57",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "3bcbae06b7c979ab68f60d197e4b82a264103b2ca35133fbe2e8cbecc9690376",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "enderzoology:fallen_knight",
+      "fresh": {
+        "sha256": "4ba065ddfc525545e0d6654fde34bc1b6e69d4f9d9eaf6310327f4b70e29aa27",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -3797468461233164610,
+        "passenger": true,
+        "vehicle": "enderzoology:fallen_mount"
+      },
+      "initial": {
+        "sha256": "3127a4efa8d3198db2c320b911d235c932452f2f8944851a722d08e673f89f28",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -3797468461233164610,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "d2475354cfd1271a049e2699454a0bd765c1a6e169e226c86a736d0439b35e29",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -3797468461233164610,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "minecraft:pillager",
+      "fresh": {
+        "sha256": "cce6b287af4c14e11fb84bd701d398c13401f58fd77e6de7e77f3354d575f1d3",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "79fe3db266ddaccb294e9c00695c9bc6960bce1b2d6d79696be8eb8e8ea7f8d3",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "ab5e865264eff30f492e0a5a9be9baaf7e5447af68c7e39acc2f5f3076142b80",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "enderzoology:fallen_knight",
+      "fresh": {
+        "sha256": "7087b287538f0f3a1ad6b02f1ba46d1693e77e8916f14a53fff7cd8d99614607",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 375610033943773835,
+        "passenger": true,
+        "vehicle": "enderzoology:fallen_mount"
+      },
+      "initial": {
+        "sha256": "330ee1e5d4e319d922edf21126084f036f10ec89af48428ba4f13bf5289c685e",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 375610033943773835,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "9b4435af312b924b3756fc82be956ae030e7e03a370e206818f35777ad3babc8",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 375610033943773835,
+        "passenger": true,
+        "vehicle": "enderzoology:fallen_mount"
+      }
+    },
+    {
+      "id": "minecraft:pillager",
+      "fresh": {
+        "sha256": "5f90986e862a9064d16d28f561838b2535a6668746f4cfe92fe38efe3537496c",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "e8c34bf8aa443ee5946deb5c914b81cc1decfa7ef11fe5a8b80f17a2670a1236",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "9471c7cf55ac3ca6e8cc75cb69c2a7730822157c4b6231b135292e25d8eaad4c",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "minecraft:pillager",
+      "fresh": {
+        "sha256": "e066f1232cac390c8b8dff7f6ecc7d0c0f982469c655944f8667b8be17680579",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "b1935e378dd49d3011cf58d668b08b89a831fbf74044e4c27eb60ee14fa847b0",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "8d307f5de1a35e84ddd1c7d5263f55dfc00c8bb20cd09714c25565fb6b8aeae3",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": -7181892450467303033,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "cataclysm:netherite_monstrosity",
+      "fresh": {
+        "sha256": "27a228c50d73cb8d4a61bf6bf4d95976d2b15e0bdb70d3150af3a04bc72e2d75",
+        "baby": false,
+        "leftHanded": true,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "2b18f32d5a4fd0db5bb05c718fed03badfb9afabdc2210541cdbc325b197a7c6",
+        "baby": false,
+        "leftHanded": true,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "565bec390f42a10ec1db97c4a68e0baf99a5a895e955a42a5d6aaaf2dcc82316",
+        "baby": false,
+        "leftHanded": true,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "fishofthieves:splashtail",
+      "fresh": {
+        "sha256": "e27ebe72487c282014cf5111b8040c44312ce608ad8fbb4eb3c3c0a791347ae9",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "df86358ee694af8f13e02d9fefdec6619a742ed7326cb592ec4cc5bad2d5233a",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "2b4078df8ca41ba990152a0b92d40d48d14fd63e0b2c10d3bfb120e3acb77662",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "goblins_tyranny:drunk_gobs",
+      "fresh": {
+        "sha256": "8479b1a05adf340bc9a947e4c62d8a29cbe5d3981c787212f35feb67fd4fadd5",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "84e6f579a8bb4ac59bd67865db9eb97c618f42d7d0e02b9989cc9649beb9b10a",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "41c58ed7d568fb42278396b804251584636a342022ceda4054debb0f08838aeb",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "minecraft:piglin",
+      "fresh": {
+        "sha256": "4f7d9121d5e0313c8c18c92aa963de2eb9e0558a6d0c3191584feb713d24b9b0",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 5371001403827819750,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "8e41fe66d894f06f56fb66cfdcde382ab7fafdbba4663ccd0d1aea168546bb48",
+        "baby": true,
+        "leftHanded": false,
+        "equipmentKey": 5371957978944174095,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "4c1387fc664fc5ce81dc2fb70bf3ce75ee8728b79fdecc19b75da27dd2d54598",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 5371001403827819750,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "minecraft:cow",
+      "fresh": {
+        "sha256": "a47c0d526a128ea4d013be968afc92593c4e7aea6a634aa6e64c441f74d3d62b",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "a2b996bf90a88df2bc398359cf17aa358eb4005f21c95490e11bc42f9806db44",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "11ade4f2b8f4f0c96f19cfb1062708faf8fbbe99cc9d053ce95be8026f027149",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "minecraft:guardian",
+      "fresh": {
+        "sha256": "1f39a3c9c9b186c4598431c4d68ec5f0296cfd69c69b0b52490b37de396c3055",
+        "baby": false,
+        "leftHanded": true,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "b9a1be91b236c4716915feaadf4190713593f4dfd24946e1cf240a652292d0e4",
+        "baby": false,
+        "leftHanded": true,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "077aba7a28bb65fdebd7bebb89f79b2ae57b03125154d01949f329d265924baa",
+        "baby": false,
+        "leftHanded": true,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "mowziesmobs:naga",
+      "fresh": {
+        "sha256": "3f2ef4015b83b672256bc3c5689362309cd52eb9324638ab8d4086f1a53613f2",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "ea88ad5467f4b5ffc17bd3e58e269a2e68792ce3c62b4c60e1999a3cde8e2bbe",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "132d6c8422ce28f83d889ef952eaff00f31b03a1fad48bb5b6b93570222a48b5",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "cataclysm:wadjet",
+      "fresh": {
+        "sha256": "8754fc4bb782e4c5c0a051300adb30f557ab7b0d3179a5fca5f10a6d3d8c34ce",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "16c8537121b9a96ac7f6157bd89ae0ab6c6671103ece9d8a77974dc3337fe33e",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "90f9031420cd872c11da2b06dad64247691dc04304e539edb0a29c35c3cd1a8f",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "upgrade_aquatic:great_thrasher",
+      "fresh": {
+        "sha256": "b8fd524525b278683427564eb70a39575f1407d2558e65f3a3daa21d1d92ec98",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "ce5e26f4d9295f708d92f95b123366d4a380ead6130f9c2f0f129c40e078a0f9",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "3a99f1c6fae63bd7983ba082d92568718b2781b137e11e8b10b6e7e403b08306",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "mowziesmobs:sculptor",
+      "fresh": {
+        "sha256": "535566b0b332d9404614e3a85fa3a6235bc0ddc2ad8a1a4a3874738d4486df55",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "be1aa9847eb668508c5208836595e47fa7dcccaa680e84b6170b425a19a626ba",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "4a22cb772e5022c025384ccee1f81bf543c21eaea9ecdd5ec3fd67833c2fa0bf",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "mowziesmobs:sculptor",
+      "fresh": {
+        "sha256": "d15b19babfd5da7fb2a710a977695c4ecd97a92ae585efaf844f275bba347ac3",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "e9391ef59b915ad17ef4d49c6979c3d8a3230d9b9aac37e3a7ee0fea47fb8501",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "9d61ed4c0a9a3afa8123f1189282b3533515b647f41c5cb8f1b0b966f7942f14",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "mowziesmobs:sculptor",
+      "fresh": {
+        "sha256": "bcdd5ed43e6b2b79672ee0fd81b435ac13bd3b3b5a52d5daa91e10d5bda7f5e3",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "f4b6390ad437ab380f15a8cc6ddb80d6684285a33e5e63194cc87abc7c856ca7",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "60b4709a82133226ce1ee523b35d966037d38ce7aa468e9f88107f6f9093ab89",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "mowziesmobs:sculptor",
+      "fresh": {
+        "sha256": "6a07c4a54e1540561fc9849eea8fec8beaeb6677bc07cde2b2b665c647b7829c",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "e3a7c6492833413a62d02689602ee7b02399c26c8ee0999e9aa922d7ef8f8b7d",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "58bdef36ad4e56383c401e798de3b37c41118634fd8d0a73494a441996313a37",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "mowziesmobs:sculptor",
+      "fresh": {
+        "sha256": "411b15a6aeaf10448703225ac3d9c556b6b62ff812315a7594f7688d5fb3fff2",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "dfe83966ed4e3691803cae71db2c330aa45e8f84e3edbe9f1d0c0dd6d8d0aa23",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "f75aa9ec59446f96978cdc73f88663f1ab57fb389f509dbfba41cdfcbd038ea7",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    },
+    {
+      "id": "mowziesmobs:sculptor",
+      "fresh": {
+        "sha256": "daedd504d408a6295bedb7a89f9a9e768383eea3bb286cee150ea506b07d980e",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "initial": {
+        "sha256": "76e9eff4c3e4d1f7f35f6878c875cf1d998b320e85546b225b19e4b376921991",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      },
+      "matched": {
+        "sha256": "12496c1ff049f6501b8a48e33c06e258cb8524cbb5d90e12bc9e47623b33d2e6",
+        "baby": false,
+        "leftHanded": false,
+        "equipmentKey": 0,
+        "passenger": false,
+        "vehicle": null
+      }
+    }
+  ]
+}

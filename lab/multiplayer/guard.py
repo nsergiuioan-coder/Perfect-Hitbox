@@ -34,6 +34,7 @@ def arguments():
     p = argparse.ArgumentParser(description=__doc__)
     generation_option(p)
     p.add_argument("--hidden", required=True, action="store_true")
+    p.add_argument("--visual-sync", action="store_true", help="Enable synchronization on both endpoints")
     p.add_argument("--jar", required=True, type=Path, help="Perfect Hitbox JAR")
     p.add_argument("--launch", required=True, type=Path, help="Local ModDevGradle launch.json")
     p.add_argument("--runtime-log", type=Path, help="Gradle --info log when launch.cp is empty")
@@ -130,6 +131,8 @@ def run(a, launch, work):
         port = sock.getsockname()[1]
     props = {"lab.port": port, "lab.sync": work, "lab.holdEcho": str(a.hold_echo).lower(),
              "lab.live": str(a.live).lower()}
+    if a.visual_sync:
+        props["perfecthitbox.visualSync"] = "true"
     servercmd = launch.command(work, {**props, "lab.hold": a.hold, "lab.latency": a.latency_ms,
         "neoforge.gameTestServer": "true", "neoforge.enabledGameTestNamespaces": "phlab"}, server=True)
     clientcmd = launch.command(work, props)
@@ -209,7 +212,7 @@ def main():
     a = arguments()
     launch = Launch(a)
     settings = dict(mode=a.mode, sha256=a.digest, generation=a.generation, hold_ticks=a.hold, hold_echo=a.hold_echo,
-                    override_listener_ms=a.latency_ms, transport="loopback TCP",
+                    override_listener_ms=a.latency_ms, transport="loopback TCP", visual_sync=a.visual_sync,
                     server="NeoForge GameTestServer", client="NeoForge client",
                     profiles=len(a.profiles), sources={p.name:sha(p) for p in a.sources})
     print(json.dumps(settings, indent=2), flush=True)

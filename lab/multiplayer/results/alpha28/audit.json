@@ -1,0 +1,227 @@
+{
+  "sha256": "2a779f64e2f957a699c8d1c2db5441acea4485e727a3deec8737cbb2c4482bb9",
+  "attacks": {
+    "0": {
+      "moving": {
+        "sent": 36,
+        "accepted": 36,
+        "probes": 64,
+        "rate": 1.0,
+        "meetsTarget": true
+      },
+      "gap": {
+        "sent": 28,
+        "accepted": 0,
+        "probes": 64,
+        "rate": 0.0,
+        "meetsTarget": true
+      },
+      "static": {
+        "sent": 16,
+        "accepted": 16,
+        "probes": 16,
+        "rate": 1.0,
+        "meetsTarget": true
+      }
+    },
+    "30": {
+      "moving": {
+        "sent": 36,
+        "accepted": 36,
+        "probes": 64,
+        "rate": 1.0,
+        "meetsTarget": true
+      },
+      "gap": {
+        "sent": 28,
+        "accepted": 0,
+        "probes": 64,
+        "rate": 0.0,
+        "meetsTarget": true
+      },
+      "static": {
+        "sent": 16,
+        "accepted": 16,
+        "probes": 16,
+        "rate": 1.0,
+        "meetsTarget": true
+      }
+    },
+    "60": {
+      "moving": {
+        "sent": 35,
+        "accepted": 32,
+        "probes": 64,
+        "rate": 0.9142857142857143,
+        "meetsTarget": false
+      },
+      "gap": {
+        "sent": 30,
+        "accepted": 0,
+        "probes": 64,
+        "rate": 0.0,
+        "meetsTarget": true
+      },
+      "static": {
+        "sent": 16,
+        "accepted": 16,
+        "probes": 16,
+        "rate": 1.0,
+        "meetsTarget": true
+      }
+    },
+    "100": {
+      "moving": {
+        "sent": 36,
+        "accepted": 36,
+        "probes": 64,
+        "rate": 1.0,
+        "meetsTarget": true
+      },
+      "gap": {
+        "sent": 28,
+        "accepted": 0,
+        "probes": 64,
+        "rate": 0.0,
+        "meetsTarget": true
+      },
+      "static": {
+        "sent": 16,
+        "accepted": 16,
+        "probes": 16,
+        "rate": 1.0,
+        "meetsTarget": true
+      }
+    },
+    "150": {
+      "moving": {
+        "sent": 36,
+        "accepted": 36,
+        "probes": 64,
+        "rate": 1.0,
+        "meetsTarget": true
+      },
+      "gap": {
+        "sent": 28,
+        "accepted": 0,
+        "probes": 64,
+        "rate": 0.0,
+        "meetsTarget": true
+      },
+      "static": {
+        "sent": 16,
+        "accepted": 16,
+        "probes": 16,
+        "rate": 1.0,
+        "meetsTarget": true
+      }
+    },
+    "250": {
+      "moving": {
+        "sent": 36,
+        "accepted": 8,
+        "probes": 64,
+        "rate": 0.2222222222222222,
+        "meetsTarget": null
+      },
+      "gap": {
+        "sent": 29,
+        "accepted": 16,
+        "probes": 64,
+        "rate": 0.5517241379310345,
+        "meetsTarget": null
+      },
+      "static": {
+        "sent": 16,
+        "accepted": 16,
+        "probes": 16,
+        "rate": 1.0,
+        "meetsTarget": null
+      }
+    }
+  },
+  "performance": {
+    "runs": [
+      {
+        "32": {
+          "off": {
+            "fps": 1943.900551490622,
+            "mspt": 1.619395,
+            "tps": 20.00357220934861
+          },
+          "on": {
+            "fps": 1614.1044529861936,
+            "mspt": 1.586708540925267,
+            "tps": 20.001605111015134
+          },
+          "active": 32,
+          "complete": true,
+          "lossPct": 16.965687789508276,
+          "msptChangePct": -2.018436457734707
+        },
+        "100": {
+          "off": {
+            "fps": 950.9111629620668,
+            "mspt": 1.509612857142857,
+            "tps": 20.001558978654106
+          },
+          "on": {
+            "fps": 832.8539839609608,
+            "mspt": 1.580105338078292,
+            "tps": 20.003192680397564
+          },
+          "active": 100,
+          "complete": true,
+          "lossPct": 12.41516385540795,
+          "msptChangePct": 4.669573434135366
+        }
+      },
+      {
+        "32": {
+          "off": {
+            "fps": 1806.2029840441858,
+            "mspt": 1.5449607142857142,
+            "tps": 20.002173093233914
+          },
+          "on": {
+            "fps": 1635.1731377502551,
+            "mspt": 1.6524446428571429,
+            "tps": 20.000254860390505
+          },
+          "active": 32,
+          "complete": true,
+          "lossPct": 9.469026892591303,
+          "msptChangePct": 6.957065482478764
+        },
+        "100": {
+          "off": {
+            "fps": 899.5510280391857,
+            "mspt": 1.4892385714285714,
+            "tps": 20.002546324147065
+          },
+          "on": {
+            "fps": 872.988351841134,
+            "mspt": 1.574639642857143,
+            "tps": 20.00054415766212
+          },
+          "active": 100,
+          "complete": true,
+          "lossPct": 2.9528815342418357,
+          "msptChangePct": 5.73454603359147
+        }
+      }
+    ],
+    "combined": {
+      "32": {
+        "complete": true,
+        "lossPct": 13.354989803686468,
+        "msptChangePct": 2.3637503571111385
+      },
+      "100": {
+        "complete": true,
+        "lossPct": 7.815336941356598,
+        "msptChangePct": 5.198442006120674
+      }
+    }
+  }
+}
