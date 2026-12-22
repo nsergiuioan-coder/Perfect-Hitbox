@@ -4,7 +4,9 @@ Hitbox per gli attacchi corpo a corpo che seguono la forma dei mob vanilla e mod
 
 **Minecraft Java 1.21.1 · NeoForge 21.1.268 · Java 21**
 
-[Scarica Perfect Hitbox 1.0.0](https://github.com/nsergiuioan-coder/Perfect-Hitbox/releases/download/v1.0.0/perfecthitbox-1.0.0.jar) · [SHA-256](https://github.com/nsergiuioan-coder/Perfect-Hitbox/releases/download/v1.0.0/SHA256.txt) · [Note di rilascio](https://github.com/nsergiuioan-coder/Perfect-Hitbox/releases/tag/v1.0.0)
+[Scarica Perfect Hitbox 1.0.1](https://github.com/nsergiuioan-coder/Perfect-Hitbox/releases/download/v1.0.1/perfecthitbox-1.0.1.jar) · [SHA-256](https://github.com/nsergiuioan-coder/Perfect-Hitbox/releases/download/v1.0.1/SHA256.txt) · [Note di rilascio](https://github.com/nsergiuioan-coder/Perfect-Hitbox/releases/tag/v1.0.1)
+
+La versione 1.0.1 esclude le aree trasparenti delle texture PNG supportate dalla mira e dalla visualizzazione F3+B. Sul server integrato usa la posa recente del bersaglio per verificare il colpo del proprietario del mondo.
 
 ## Installazione
 
